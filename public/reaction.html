@@ -313,6 +313,51 @@ function render() {
         el('div', { class: 'card quad' }, el('h4', {}, `✅ 적게 기획했는데 잘 팔린 상품 · ${wins.length}개`), el('p', {}, '⚠️ 표시 = 지금도 팔리는데 10주 안에 소진 → 리오더·매장 간 재고 이동 검토. 판매가 멈춘 상품은 다음 시즌 물량 확대 후보.'), tbl(wins, true)))));
   }
 
+  // 7. 가격대별 판매 현황
+  const priced = withSt.filter((p) => p.price);
+  if (priced.length >= 4) {
+    const BANDS = [[0, 200000, '20만 원 미만'], [200000, 300000, '20만 원대'], [300000, 400000, '30만 원대'], [400000, 500000, '40만 원대'], [500000, 1e12, '50만 원 이상']];
+    const bandOf = (p) => BANDS.findIndex(([a, b]) => p.price >= a && p.price < b);
+    const bands = BANDS.map(([, , label], i) => {
+      const g = priced.filter((p) => bandOf(p) === i);
+      const pl = g.reduce((a, p) => a + p.prodQty, 0), so = g.reduce((a, p) => a + (p.planSold || 0), 0), amt = g.reduce((a, p) => a + (p.planSold || 0) * p.price, 0);
+      const rt = g.filter((p) => p.count >= S.min), ev = rt.reduce((a, p) => a + p.count, 0);
+      return { label, n: g.length, pl, so, amt, st: pl ? (so / pl) * 100 : null, avg: ev ? rt.reduce((a, p) => a + p.avgReaction * p.count, 0) / ev : null, ev, types: [...new Set(g.map(key))] };
+    }).filter((b) => b.n);
+    const totPl = bands.reduce((a, b) => a + b.pl, 0), totSo = bands.reduce((a, b) => a + b.so, 0), totAmt = bands.reduce((a, b) => a + b.amt, 0);
+    const best = bands.filter((b) => b.n >= 3).slice().sort((a, b) => b.st - a.st)[0], worst = bands.filter((b) => b.n >= 3).slice().sort((a, b) => a.st - b.st)[0];
+    const eok = (v) => (v >= 1e8 ? (v / 1e8).toFixed(1) + '억' : Math.round(v / 1e4).toLocaleString() + '만');
+    const tagNote = priced.every((p) => p.priceBasis === 'tag') ? '가격 = 판매현황표의 판매가(TAG)' : priced.some((p) => p.priceBasis === 'tag') ? '가격 = 판매가(TAG), 없는 상품은 실판매 평균가' : '가격 = ERP 판매 자료의 실판매 평균가(할인 반영). 판매현황표를 다시 올리면 TAG 판매가로 바뀌어요';
+    // 복종 × 가격대 표
+    const types = [...new Set(priced.map(key))].sort();
+    const cell = (t, i) => { const g = priced.filter((p) => key(p) === t && bandOf(p) === BANDS.findIndex((x) => x[2] === bands[i].label)); const pl = g.reduce((a, p) => a + p.prodQty, 0), so = g.reduce((a, p) => a + (p.planSold || 0), 0); return g.length ? { st: (so / pl) * 100, n: g.length, so, pl } : null; };
+    const tint = (st) => `background:rgba(37,125,224,${Math.min(0.55, Math.max(0.04, st / 80))})`;
+    out.push(el('section', {},
+      el('h2', {}, '가격대별 판매 현황'),
+      el('p', { class: 'lead' }, `상품 ${priced.length}개를 가격대로 묶어 기획 대비 판매율·판매 금액·고객 반응을 봤어요. ${tagNote}.`),
+      el('div', { class: 'insights', style: 'margin-bottom:18px' }, el('ol', {},
+        best && worst && best !== worst ? el('li', {}, '판매율은 ', el('b', {}, `${best.label} ${pc(best.st)}`), '가 가장 높고 ', el('b', {}, `${worst.label} ${pc(worst.st)}`), `가 가장 낮아요 (전체 ${pc(stAll)}).`) : null,
+        (() => { const hiB = bands.filter((b) => /40만|50만/.test(b.label)); const pl = hiB.reduce((a, b) => a + b.pl, 0), so = hiB.reduce((a, b) => a + b.so, 0); return pl ? el('li', {}, '40만 원 이상 상품은 기획의 ', el('b', {}, pc((pl / totPl) * 100)), '를 차지하는데 판매율은 ', el('b', {}, pc((so / pl) * 100)), `예요. 판매 금액으로는 전체의 ${pc((hiB.reduce((a, b) => a + b.amt, 0) / totAmt) * 100)}.`) : null; })(),
+        (() => { const r2 = pearson(priced.map((p) => p.price), priced.map((p) => p.sellThrough)); return r2 == null ? null : el('li', {}, '가격과 판매율은 ', el('b', {}, rWord(r2)), ` (r = ${r2.toFixed(2)}). 같은 가격대 안에서도 복종에 따라 차이가 커서, 아래 복종 × 가격대 표를 같이 보세요.`); })())),
+      el('div', { class: 'two' },
+        el('div', { class: 'card' }, el('h3', {}, '가격대별 기획 대비 판매율'), el('p', { class: 'sub' }, '점선 = 전체 판매율'),
+          hbars(bands.map((b) => ({ label: b.label, v: b.st, tip: `<b>${esc(b.label)}</b> · 상품 ${b.n}개<br>판매율 ${pc(b.st)} (판매 ${num(b.so)} / 기획 ${num(b.pl)})<br>${esc(b.types.join(', '))}` })), { max: Math.max(10, ...bands.map((b) => b.st || 0)) * 1.15, fmt: pc, ref: stAll, refLabel: '전체' })),
+        el('div', { class: 'card' }, el('h3', {}, '가격대별 판매 금액'), el('p', { class: 'sub' }, '판매수량 × 가격 (원)'),
+          hbars(bands.map((b) => ({ label: b.label, v: b.amt, tip: `<b>${esc(b.label)}</b><br>판매 금액 ${eok(b.amt)}원 (${pc((b.amt / totAmt) * 100)})<br>판매 ${num(b.so)}장` })), { fmt: (v) => eok(v) }))),
+      el('div', { class: 'card', style: 'margin-top:20px;overflow-x:auto' },
+        el('h3', {}, '가격대 요약'),
+        el('table', { class: 't', style: 'margin-top:8px' },
+          el('tr', {}, ['가격대', '상품', '기획', '판매', '판매율', '기획 비중', '판매 금액', '평균 반응'].map((h, i) => el('th', { class: i ? 'n' : '' }, h))),
+          bands.map((b) => el('tr', {}, el('td', {}, el('b', {}, b.label)), el('td', { class: 'n' }, b.n), el('td', { class: 'n' }, num(b.pl)), el('td', { class: 'n' }, num(b.so)), el('td', { class: 'n' }, el('b', {}, pc(b.st))),
+            el('td', { class: 'n' }, pc((b.pl / totPl) * 100)), el('td', { class: 'n' }, eok(b.amt)), el('td', { class: 'n' }, b.ev ? `${f1(b.avg)} (${b.ev})` : '-'))),
+          el('tr', {}, el('td', {}, el('b', {}, '합계')), el('td', { class: 'n' }, priced.length), el('td', { class: 'n' }, num(totPl)), el('td', { class: 'n' }, num(totSo)), el('td', { class: 'n' }, el('b', {}, pc((totSo / totPl) * 100))), el('td', { class: 'n' }, '100%'), el('td', { class: 'n' }, eok(totAmt)), el('td', { class: 'n' }, '')))),
+      el('div', { class: 'card', style: 'margin-top:20px;overflow-x:auto' },
+        el('h3', {}, '복종 × 가격대 판매율'), el('p', { class: 'sub' }, '칸 = 판매율 (상품 수) · 진할수록 판매율 높음'),
+        el('table', { class: 't' },
+          el('tr', {}, el('th', {}, '복종'), bands.map((b) => el('th', { class: 'n' }, b.label))),
+          types.map((t) => el('tr', {}, el('td', {}, t), bands.map((b, i) => { const c = cell(t, i); return el('td', { class: 'n', style: c ? tint(c.st) : '', 'data-tip': c ? `<b>${esc(t)} · ${esc(b.label)}</b><br>판매율 ${pc(c.st)} · 상품 ${c.n}개<br>판매 ${num(c.so)} / 기획 ${num(c.pl)}` : null }, c ? `${pc(c.st)} (${c.n})` : ''); })))))));
+  }
+
   // 6. 판매율 분포
   if (withSt.length) {
     const bins = Array.from({ length: 10 }, (_, i) => ({ from: i * 10, n: 0, items: [] }));

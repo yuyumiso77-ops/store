@@ -286,7 +286,9 @@ function computeSummary() {
         const prodQty = pr ? pr.prod : null;
         const ks = db.production && db.production.skus;
         const colorSt = ks ? skusOf(p).map((k) => ks[k.sku] && ks[k.sku].plan ? { color: k.color, plan: ks[k.sku].plan, sold: ks[k.sku].sold, st: Math.round((ks[k.sku].sold / ks[k.sku].plan) * 1000) / 10 } : null).filter(Boolean) : [];
-        return { prodQty, salesQty, sellThrough: prodQty && salesQty != null ? Math.round((salesQty / prodQty) * 1000) / 10 : null, colorSt };
+        const ps = psales && psales.get(p.id);
+        const price = pr && pr.price ? pr.price : ps && ps.qty > 0 ? Math.round(ps.amount / ps.qty / 1000) * 1000 : null;
+        return { prodQty, salesQty, sellThrough: prodQty && salesQty != null ? Math.round((salesQty / prodQty) * 1000) / 10 : null, colorSt, price, priceBasis: pr && pr.price ? 'tag' : price ? 'actual' : null };
       })(),
       ageGroups: countBy(es.map((e) => e.ageGroups)),
       genders: countBy(es.map((e) => e.genders)),
@@ -626,7 +628,7 @@ function buildReport() {
   const prods = sm.products.filter((p) => p.active && p.count);
   const psales = productSales();
   const pick = (p) => ({ id: p.id, salesQty: psales ? (psales.get(p.id) || { qty: 0 }).qty : null, salesAmount: psales ? (psales.get(p.id) || { amount: 0 }).amount : null, code: p.code, name: p.name, line: lineOf(p), type: typeOf(p), imageUrl: p.imageUrl, count: p.count, avgReaction: p.avgReaction,
-    goodPct: p.count ? Math.round((p.sales.good / p.count) * 100) : null, poorPct: p.count ? Math.round((p.sales.poor / p.count) * 100) : null, displayRate: p.displayRate, prodQty: p.prodQty, planSold: p.prodQty ? p.salesQty : null, sellThrough: p.sellThrough, sales: p.sales,
+    goodPct: p.count ? Math.round((p.sales.good / p.count) * 100) : null, poorPct: p.count ? Math.round((p.sales.poor / p.count) * 100) : null, displayRate: p.displayRate, prodQty: p.prodQty, planSold: p.prodQty ? p.salesQty : null, sellThrough: p.sellThrough, sales: p.sales, price: p.price, priceBasis: p.priceBasis,
     pros: p.pros.slice(0, 3).map((x) => x.name), cons: p.cons.slice(0, 3).map((x) => x.name) });
   const enough = prods.filter((p) => p.count >= 3);
   const rank = (dir) => enough.slice().sort((a, b) => dir * (a.avgReaction - b.avgReaction) || b.count - a.count).slice(0, 10).map(pick);
@@ -744,7 +746,7 @@ function importProduction(b) {
   const weekLabels = Array.isArray(b.weekLabels) ? b.weekLabels.slice(0, 60).map((x) => cleanText(x, 40)) : null;
   for (const r of Array.isArray(b.rows) ? b.rows : []) {
     if (!Array.isArray(r)) { skipped++; continue; }
-    const [code, color, prod, sales, recv, weeks] = r;
+    const [code, color, prod, sales, recv, weeks, price] = r;
     const p = byCode.get(String(code || '').toUpperCase().trim());
     const q = Number(prod);
     if (!p || !(q >= 0)) { skipped++; continue; }
@@ -760,6 +762,7 @@ function importProduction(b) {
     }
     const a = products[p.id] || { prod: 0, sales: null };
     a.prod += q;
+    if (Number(price) > 0) a.price = Math.max(a.price || 0, Math.round(Number(price))); // 판매가(TAG) — 컬러별로 같으면 그대로
     if (sales != null && sales !== '' && !Number.isNaN(Number(sales))) { a.sales = (a.sales || 0) + Number(sales); hasSales = true; }
     products[p.id] = a;
     matched++;

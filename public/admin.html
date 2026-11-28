@@ -681,7 +681,7 @@ async function uploadMany(files) {
 
 // 📦 생산·판매 자료: 생산수량 엑셀(품번·생산수량[·색상·판매수량])을 올리면 상품별 판매율 = 판매 ÷ 생산
 // 열 이름은 띄어쓰기·줄바꿈·대소문자 무시하고 찾음 (ERP 판매현황표의 'Style NO.', 'Color', '입고수량', '전체 판매량'도 그대로)
-const PROD_COLS = { code: ['품번', '상품코드', '스타일', 'style', 'styleno.', 'styleno', '스타일코드'], color: ['색상명', '색상', '컬러', 'color'], prod: ['기획수량', '생산수량', '생산량', '입고수량', '총입고수량', '발주수량', '생산'], sales: ['판매수량', '총판매수량', '전체판매수량', '전체판매량', '판매량'] };
+const PROD_COLS = { code: ['품번', '상품코드', '스타일', 'style', 'styleno.', 'styleno', '스타일코드'], color: ['색상명', '색상', '컬러', 'color'], prod: ['기획수량', '생산수량', '생산량', '입고수량', '총입고수량', '발주수량', '생산'], sales: ['판매수량', '총판매수량', '전체판매수량', '전체판매량', '판매량'], price: ['m3판매가', '판매가', '소비자가', '정상가', 'tag가', 'tag가격', '정가', '가격'] };
 const normHead = (x) => String(x == null ? '' : x).replace(/\s+/g, '').toLowerCase();
 let PROD_BASIS = '생산';
 const basisWord = (pi) => (PROD_BASIS = (pi && pi.basis ? pi.basis.replace(/수량$/, '') : '생산'));
@@ -703,13 +703,14 @@ function prodUploader(label, after) {
       const c = { code: find(PROD_COLS.code), color: find(PROD_COLS.color), prod: find(PROD_COLS.prod), sales: find(PROD_COLS.sales) };
       if (c.code < 0) throw new Error('첫 줄에 품번(상품코드) 열이 필요해요.');
       const recvCol = head.indexOf('입고수량');
+      const priceCol = find(PROD_COLS.price); // 판매가(TAG) → 가격대별 분석
       // 주별 판매 열 (판매현황표의 'Jun 3rd 6/15~6/21' …) → 판매율 진단에 사용
       const wcols = rows[hi].map((x, i) => [i, String(x == null ? '' : x).replace(/\s+/g, ' ').trim()]).filter(([, x]) => /\d{1,2}\/\d{1,2}\s*~\s*\d{1,2}\/\d{1,2}/.test(x));
       const out = rows.slice(hi + 1).filter((r) => r && r[c.code]).map((r) => [String(r[c.code]).trim(), c.color >= 0 ? r[c.color] : '', Number(r[c.prod]) || 0, c.sales >= 0 && r[c.sales] !== '' && r[c.sales] != null ? Number(r[c.sales]) : null,
-        recvCol >= 0 && r[recvCol] !== '' && r[recvCol] != null ? Number(r[recvCol]) : null, wcols.length ? wcols.map(([i]) => Number(r[i]) || 0) : null]);
+        recvCol >= 0 && r[recvCol] !== '' && r[recvCol] != null ? Number(r[recvCol]) : null, wcols.length ? wcols.map(([i]) => Number(r[i]) || 0) : null, priceCol >= 0 ? Number(String(r[priceCol] == null ? '' : r[priceCol]).replace(/[^\d.]/g, '')) || null : null]);
       const basis = String(rows[hi][c.prod] || '').replace(/\s+/g, '');
       const r = await api('/api/admin/production/import', { method: 'POST', body: JSON.stringify({ fileName: f.name, basis, rows: out, weekLabels: wcols.length ? wcols.map(([, x]) => x) : null }) });
-      result.textContent = `✅ ${r.products}개 상품의 ${basis || '생산수량'}을 연결했어요.` + (r.hasSales ? ' (파일의 판매수량으로 판매율 계산)' : ' (판매수량은 판매 자료 기준)') + (wcols.length ? ` · 주별 판매 ${wcols.length}주 → 🎯 판매율 진단에 반영` : '') + (r.skipped ? ` · 품번이 안 맞아 건너뛴 줄 ${r.skipped}개` : '');
+      result.textContent = `✅ ${r.products}개 상품의 ${basis || '생산수량'}을 연결했어요.` + (r.hasSales ? ' (파일의 판매수량으로 판매율 계산)' : ' (판매수량은 판매 자료 기준)') + (wcols.length ? ` · 주별 판매 ${wcols.length}주 → 🎯 판매율 진단에 반영` : '') + (priceCol >= 0 ? ' · 판매가 → 가격대별 분석에 반영' : '') + (r.skipped ? ` · 품번이 안 맞아 건너뛴 줄 ${r.skipped}개` : '');
       after();
     } catch (ex) { result.textContent = '❌ ' + ex.message; }
   };
