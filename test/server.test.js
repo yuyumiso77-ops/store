@@ -592,6 +592,8 @@ test('명단에 없는 매장명 합치기', async () => {
 test('조사 리포트: 관리자만, 한 번에 모든 섹션', async () => {
   assert.strictEqual((await fetch(base + '/admin/report', { headers: staff })).status, 401);
   assert.strictEqual((await fetch(base + '/admin/report', { headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + '/admin/reaction', { headers: staff })).status, 401);
+  assert.strictEqual((await fetch(base + '/admin/reaction', { headers: admin })).status, 200);
   const r = await (await fetch(base + '/api/admin/report', { headers: admin })).json();
   for (const k of ['overview', 'progress', 'reaction', 'display', 'sell', 'ztec', 'gift', 'ai', 'labels']) assert.ok(k in r, k);
   assert.ok(Array.isArray(r.reaction.top) && Array.isArray(r.reaction.byType));
@@ -666,7 +668,7 @@ test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체
 
 test('화면 스크립트 문법 검사 (관리자·매장·리포트·공용 JS)', () => {
   const vm = require('node:vm');
-  for (const f of ['admin.html', 'index.html', 'report.html']) {
+  for (const f of ['admin.html', 'index.html', 'report.html', 'reaction.html']) {
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
     [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m, i) => assert.doesNotThrow(() => new vm.Script(m[1], { filename: `${f}#${i}` }), `${f} 스크립트 ${i}`));
   }

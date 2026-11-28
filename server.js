@@ -626,7 +626,7 @@ function buildReport() {
   const prods = sm.products.filter((p) => p.active && p.count);
   const psales = productSales();
   const pick = (p) => ({ id: p.id, salesQty: psales ? (psales.get(p.id) || { qty: 0 }).qty : null, salesAmount: psales ? (psales.get(p.id) || { amount: 0 }).amount : null, code: p.code, name: p.name, line: lineOf(p), type: typeOf(p), imageUrl: p.imageUrl, count: p.count, avgReaction: p.avgReaction,
-    goodPct: p.count ? Math.round((p.sales.good / p.count) * 100) : null, poorPct: p.count ? Math.round((p.sales.poor / p.count) * 100) : null, displayRate: p.displayRate, prodQty: p.prodQty, sellThrough: p.sellThrough,
+    goodPct: p.count ? Math.round((p.sales.good / p.count) * 100) : null, poorPct: p.count ? Math.round((p.sales.poor / p.count) * 100) : null, displayRate: p.displayRate, prodQty: p.prodQty, planSold: p.prodQty ? p.salesQty : null, sellThrough: p.sellThrough, sales: p.sales,
     pros: p.pros.slice(0, 3).map((x) => x.name), cons: p.cons.slice(0, 3).map((x) => x.name) });
   const enough = prods.filter((p) => p.count >= 3);
   const rank = (dir) => enough.slice().sort((a, b) => dir * (a.avgReaction - b.avgReaction) || b.count - a.count).slice(0, 10).map(pick);
@@ -1372,11 +1372,12 @@ async function handle(req, res) {
   if (m === 'GET' && (p === '/logo.png' || p === '/favicon.png')) return serveStatic(res, p.slice(1));
 
   // 관리자
-  if (p === '/admin' || p === '/admin/report' || p.startsWith('/api/admin/')) {
+  if (p === '/admin' || p === '/admin/report' || p === '/admin/reaction' || p.startsWith('/api/admin/')) {
     if (!guard(req, res, 'admin')) return;
 
     if (m === 'GET' && p === '/admin') return serveStatic(res, 'admin.html');
     if (m === 'GET' && p === '/admin/report') return serveStatic(res, 'report.html');
+    if (m === 'GET' && p === '/admin/reaction') return serveStatic(res, 'reaction.html');
     if (m === 'GET' && p === '/api/admin/report') return send(res, 200, buildReport());
     const prp = p.match(/^\/api\/admin\/product-report\/([\w-]+)$/);
     if (m === 'GET' && prp) {
