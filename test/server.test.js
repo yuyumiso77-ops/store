@@ -675,6 +675,8 @@ test('📷 매장 디스플레이 사진: 매장이 올리고, 관리자 대시�
   d = await (await fetch(base + '/api/admin/vmd', { headers: admin })).json();
   st = d.stores.find((x) => x.name === '사진테스트점');
   assert.deepStrictEqual([st.ai.score, st.ai.stale, st.ai.problems[0].fix], [5, false, '아우터로 교체']); // 점수는 1~5로 맞춤
+  const card = await (await fetch(base + '/api/vmd/card?store=' + encodeURIComponent('사진테스트점'), { headers: staff })).json();
+  assert.deepStrictEqual([card.count, card.ai.score, card.ai.problems[0].fix], [2, 5, '아우터로 교체']); // 매장도 같은 진단을 봄
   await up('사진테스트점', 'wall');
   // 본사 직접 올리기 (관리자만)
   assert.strictEqual((await fetch(base + '/api/admin/vmd?store=' + encodeURIComponent('사진테스트점') + '&zone=table', { method: 'POST', headers: { ...staff, 'Content-Type': 'image/jpeg' }, body: jpg })).status, 401);

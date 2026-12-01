@@ -268,6 +268,15 @@ body:not([data-mode="photo"]) .mode-photo { display: none !important; }
 .vitem figcaption { padding: 6px 8px; font-size: .78rem; color: var(--muted); line-height: 1.5; }
 .vitem figcaption b { color: var(--text); }
 .vitem figcaption .mini { margin-top: 4px; }
+#vCard .vmetrics { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .82rem; color: var(--muted); margin: 8px 0 0; }
+#vCard .vmetrics b { color: var(--text); }
+#vCard .vai { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .9rem; }
+#vCard .vscore { color: #f2a600; letter-spacing: 1px; }
+#vCard .vscore.s1, #vCard .vscore.s2 { color: var(--danger); }
+#vCard .vhead { margin: 6px 0 0; font-weight: 600; line-height: 1.55; }
+#vCard .vprob { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; font-size: .86rem; }
+#vCard .vprob li { margin-bottom: 6px; }
+#vCard .vfix { color: #1f6f3f; }
 .modetabs button { min-width: 0; }
 @media (max-width: 480px) { .modetabs { gap: 2px; } .modetabs button { padding: 9px 2px; font-size: .78rem; line-height: 1.25; word-break: keep-all; } }
 fieldset.gift { border: 0; padding: 0; margin: 0; min-width: 0; }

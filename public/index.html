@@ -201,6 +201,7 @@
         <label class="btn primary vbtn" id="vPick"><input type="file" id="vFile" accept="image/*" multiple hidden>📷 사진 찍기 · 고르기 (여러 장 가능)</label>
         <p class="hint" id="vStatus">매장을 선택하면 올릴 수 있어요.</p>
       </div>
+      <div class="card" id="vCard"></div>
       <div class="card">
         <div class="ztec-head"><span class="q" style="margin:0">올린 사진</span><b class="hint" id="vCount"></b></div>
         <div class="vgrid" id="vList"></div>
@@ -584,6 +585,7 @@ function drawZones() {
 }
 async function loadVmd(keepStatus) {
   const store = $('staff').value.trim();
+  loadVmdCard(store);
   const r = await (await fetch('/api/vmd/mine?store=' + encodeURIComponent(store))).json();
   V_ZONES = r.zones; drawZones();
   $('vPick').classList.toggle('disabled', !store);
@@ -599,6 +601,33 @@ async function loadVmd(keepStatus) {
         await fetch(`/api/vmd/${v.id}?store=` + encodeURIComponent(store), { method: 'DELETE' }); loadVmd();
       } }, '지우기'))))
     : [vEl('p', { class: 'hint' }, '올린 사진이 여기에 보여요.')]));
+}
+// 우리 매장 디스플레이 카드: 본사 대시보드와 같은 진단 결과를 매장에서도 봄
+async function loadVmdCard(store) {
+  const box = $('vCard');
+  if (!store) { box.hidden = true; return; }
+  const c = await (await fetch('/api/vmd/card?store=' + encodeURIComponent(store))).json().catch(() => null);
+  if (store !== $('staff').value.trim()) return;
+  box.hidden = false;
+  const m = (c && c.metrics) || {};
+  const a = c && c.ai;
+  const TIER = { A: '상위', B: '중위', C: '하위' };
+  const num = (v, unit = '') => (v == null ? '-' : v + unit);
+  box.replaceChildren(
+    vEl('div', { class: 'ztec-head' }, vEl('span', { class: 'q', style: 'margin:0' }, '📋 우리 매장 디스플레이 진단'), c && c.last ? vEl('b', { class: 'hint' }, `사진 ${c.count}장 · ${new Date(c.last).toLocaleDateString('ko-KR')}`) : null),
+    vEl('div', { class: 'vmetrics' },
+      m.tier ? vEl('span', {}, '등급 ', vEl('b', {}, TIER[m.tier])) : null,
+      vEl('span', {}, '진열률 ', vEl('b', {}, num(m.displayRate, '%'))),
+      vEl('span', {}, '권장 진열 SKU ', vEl('b', {}, num(m.recSku))),
+      vEl('span', {}, '걸기 후보 ', vEl('b', {}, num(m.toHang))),
+      vEl('span', {}, '빼기 후보 ', vEl('b', {}, num(m.toRemove)))),
+    a ? vEl('div', { class: 'vai' },
+      vEl('div', { class: 'vai-top' }, vEl('span', { class: 'vscore s' + a.score }, '★'.repeat(a.score) + '☆'.repeat(5 - a.score)), a.stale ? vEl('span', { class: 'hint' }, '· 진단 뒤에 사진이 바뀌었어요') : null),
+      vEl('p', { class: 'vhead' }, a.headline),
+      a.problems.length ? vEl('ol', { class: 'vprob' }, a.problems.map((x) => vEl('li', {}, vEl('b', {}, x.zone), ' — ', x.issue, vEl('div', { class: 'vfix' }, '→ ', x.fix)))) : null,
+      a.strengths && a.strengths.length ? vEl('p', { class: 'hint', style: 'margin:6px 0 0' }, '👍 ' + a.strengths.join(' · ')) : null,
+      vEl('p', { class: 'hint', style: 'margin:6px 0 0;font-size:.75rem' }, `${new Date(a.at).toLocaleDateString('ko-KR')} 본사 진단 · AI 진단이라 틀릴 수 있어요`))
+      : vEl('p', { class: 'hint', style: 'margin:8px 0 0' }, c && c.count ? '본사에서 사진을 보고 진단하면 여기에 결과가 보여요.' : '사진을 올리면 본사에서 판매 데이터와 함께 보고 진단해 드려요.'));
 }
 function shrink(file) {
   return new Promise((resolve, reject) => {

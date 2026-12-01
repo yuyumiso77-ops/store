@@ -2001,6 +2001,13 @@ async function handle(req, res) {
     const store = cleanText(url.searchParams.get('store'), 30);
     return send(res, 200, { zones: VMD_ZONES, photos: store ? vmdOf(store).map(vmdView) : [] });
   }
+  // 우리 매장 카드 (관리자 대시보드와 같은 내용, 그 매장 것만)
+  if (m === 'GET' && p === '/api/vmd/card') {
+    const store = cleanText(url.searchParams.get('store'), 30);
+    if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
+    const c = vmdDashboard().stores.find((x) => storeKey(x.name) === storeKey(store));
+    return send(res, 200, c ? { name: c.name, count: c.count, last: c.last, metrics: { tier: c.metrics.tier, py: c.metrics.py, recSku: c.metrics.recSku, displayRate: c.metrics.displayRate, toHang: c.metrics.toHang, toRemove: c.metrics.toRemove }, ai: c.ai } : null);
+  }
   if (m === 'POST' && p === '/api/vmd') return vmdUpload(req, res, url);
   const vd = p.match(/^\/api\/vmd\/([\w-]+)$/);
   if (m === 'DELETE' && vd) {
