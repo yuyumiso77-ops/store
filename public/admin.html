@@ -81,6 +81,16 @@
       <p class="hint" style="margin:0">매장이 올린 디스플레이 사진을 매장별로 모아 보고, 판매 데이터와 함께 AI로 진열 개선점을 정리해요.</p>
       <div class="actions"><a class="btn" href="/?mode=photo" target="_blank">📷 매장 사진 올리기 화면</a></div>
     </div>
+    <details class="card fold" data-fold="vUp" id="vUpFold">
+      <summary><span class="fold-t">⬆️ 본사에서 직접 올리기</span><span class="hint">매장 방문 때 찍은 사진을 여기서 바로 올려요</span></summary>
+      <div class="row" style="align-items:center;gap:8px">
+        <select id="vUpStore" style="flex:0 1 220px"><option value="">매장 선택</option></select>
+        <input type="text" id="vUpNote" maxlength="120" placeholder="메모 (선택) 예: 12/1 본사 방문" style="flex:1 1 220px">
+      </div>
+      <div class="chips" id="vUpZone" style="margin:10px 0"></div>
+      <label class="drop" id="vUpDrop"><input type="file" id="vUpFile" accept="image/*" multiple hidden><span>📷 사진을 끌어다 놓거나 눌러서 고르기 (여러 장 가능)</span></label>
+      <p class="hint" id="vUpStatus" style="margin:8px 0 0"></p>
+    </details>
     <div class="card"><div class="stats" id="vStats"></div></div>
     <div class="chips bold-chips" id="vMgr" style="margin-bottom:8px"></div>
     <div class="row" style="align-items:center;margin-bottom:12px">
@@ -825,8 +835,51 @@ async function loadVmdTab() {
   VMD = await api('/api/admin/vmd');
   renderVmd();
 }
+// 본사 직접 올리기: 매장·위치를 고르고 사진을 1600px JPEG로 줄여 올림
+let VUP_ZONE = 'front', VUP_INIT = false;
+function vmdUploader() {
+  const sel = $('vUpStore'), cur = sel.value;
+  sel.replaceChildren(el('option', { value: '' }, '매장 선택'), ...VMD.stores.filter((s) => !s.unknown).map((s) => el('option', { value: s.name }, s.name + (s.manager ? ` (${s.manager})` : '') + (s.count ? ` · ${s.count}장` : ''))));
+  sel.value = cur;
+  const drawZ = () => $('vUpZone').replaceChildren(...Object.entries(VMD.zones).map(([k, l]) => el('button', { type: 'button', class: VUP_ZONE === k ? 'on' : '', onclick: () => { VUP_ZONE = k; drawZ(); } }, l)));
+  drawZ();
+  if (VUP_INIT) return;
+  VUP_INIT = true;
+  keepFold($('vUpFold'), 'vUp');
+  const shrink = (file) => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); c.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 읽지 못했어요.'))), 'image/jpeg', 0.82); };
+    img.onerror = () => reject(new Error(`${file.name}: 사진을 읽지 못했어요 (JPG·PNG만)`));
+    img.src = URL.createObjectURL(file);
+  });
+  const upload = async (files) => {
+    files = files.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+    const store = $('vUpStore').value;
+    if (!store) { $('vUpStatus').textContent = '⬆️ 먼저 매장을 선택해 주세요.'; return; }
+    if (!files.length) return;
+    let ok = 0, fail = '';
+    for (const [i, f] of files.entries()) {
+      $('vUpStatus').textContent = `올리는 중… ${i + 1}/${files.length}`;
+      try {
+        const blob = await shrink(f);
+        const q = new URLSearchParams({ store, zone: VUP_ZONE, note: $('vUpNote').value.trim() });
+        const r = await fetch('/api/admin/vmd?' + q, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '올리지 못했어요.');
+        ok++;
+      } catch (ex) { fail = ex.message; }
+    }
+    $('vUpStatus').textContent = (ok ? `✅ ${store}에 ${ok}장 올렸어요.` : '') + (fail ? ` ❌ ${fail}` : '');
+    if (ok) await loadVmdTab();
+  };
+  $('vUpFile').onchange = () => { const f = [...$('vUpFile').files]; $('vUpFile').value = ''; upload(f); };
+  const d = $('vUpDrop');
+  d.ondragover = (e) => { e.preventDefault(); d.classList.add('over'); };
+  d.ondragleave = () => d.classList.remove('over');
+  d.ondrop = (e) => { e.preventDefault(); d.classList.remove('over'); upload([...e.dataTransfer.files]); };
+}
 function renderVmd() {
   const r = VMD, t = r.totals;
+  vmdUploader();
   $('vStats').replaceChildren(
     stat(`${t.withPhotos} / ${t.stores}`, '사진 올린 매장'),
     stat(t.recent + '매장', '최근 7일 업데이트'),
@@ -891,7 +944,7 @@ function vmdOpen(s, i) { V_LB = { s, i: Math.min(i, s.photos.length - 1) }; vmdL
 function vmdLb() {
   const { s, i } = V_LB, v = s.photos[i];
   $('vLbImg').src = v.url;
-  $('vLbCap').textContent = `${s.name} · ${i + 1}/${s.photos.length} · ${v.zoneLabel} · ${new Date(v.at).toLocaleString('ko-KR')}` + (v.note ? ` · ${v.note}` : '');
+  $('vLbCap').textContent = `${s.name} · ${i + 1}/${s.photos.length} · ${v.zoneLabel} · ${new Date(v.at).toLocaleString('ko-KR')}` + (v.note ? ` · ${v.note}` : '') + (v.by === 'admin' ? ' · 본사 업로드' : '');
 }
 $('vLbClose').onclick = () => ($('vLb').hidden = true);
 $('vLb').onclick = (e) => { if (e.target === $('vLb')) $('vLb').hidden = true; };

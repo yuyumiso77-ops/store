@@ -1085,9 +1085,28 @@ function optimalDisplay(over = {}) {
 const VMD_ZONES = { front: '입구·마네킹', rack: '행거(랙)', wall: '벽면·선반', table: '테이블·평대', etc: '기타' };
 const VMD_MAX_PER_STORE = 40;
 const ZONE_ORDER = Object.keys(VMD_ZONES);
-const vmdView = (v) => ({ id: v.id, store: v.store, zone: v.zone, zoneLabel: VMD_ZONES[v.zone] || '기타', note: v.note || '', url: `/images/${v.file}`, at: v.at });
+const vmdView = (v) => ({ id: v.id, store: v.store, zone: v.zone, zoneLabel: VMD_ZONES[v.zone] || '기타', note: v.note || '', url: `/images/${v.file}`, at: v.at, by: v.by || 'store' });
 const vmdOf = (store) => { const k = storeKey(store); return db.vmd.filter((v) => storeKey(v.store) === k).sort((a, b) => String(b.at).localeCompare(String(a.at))); };
 const vmdBasis = (list) => list.map((v) => v.id).sort().join(',');
+async function vmdUpload(req, res, url) {
+  const store = cleanText(url.searchParams.get('store'), 30);
+  const zone = url.searchParams.get('zone');
+  if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
+  if (!(zone in VMD_ZONES)) return send(res, 400, { error: '사진 위치를 골라 주세요.' });
+  if (vmdOf(store).length >= VMD_MAX_PER_STORE) return send(res, 400, { error: `사진은 매장당 ${VMD_MAX_PER_STORE}장까지예요. 예전 사진을 지우고 올려 주세요.` });
+  let buf;
+  try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return send(res, 400, { error: '사진이 너무 커요 (8MB까지).' }); }
+  const ext = imageType(buf);
+  if (!ext) return send(res, 400, { error: 'JPG·PNG·WEBP 사진만 올릴 수 있어요.' });
+  fs.mkdirSync(IMG_DIR, { recursive: true });
+  const id = crypto.randomUUID().slice(0, 12);
+  const file = `vmd-${id}.${ext}`;
+  fs.writeFileSync(path.join(IMG_DIR, file), buf);
+  const v = { id, store, zone, note: cleanText(url.searchParams.get('note'), 120), file, at: new Date().toISOString(), by: url.pathname.startsWith('/api/admin/') ? 'admin' : 'store' };
+  db.vmd.push(v);
+  saveDb();
+  return send(res, 201, vmdView(v));
+}
 function vmdDashboard() {
   let opt = null;
   try { opt = optimalDisplay(); } catch { opt = null; }
@@ -1478,6 +1497,7 @@ async function handle(req, res) {
     if (m === 'GET' && p === '/api/admin/display') return send(res, 200, displayReport());
     // 📷 매장 디스플레이 대시보드
     if (m === 'GET' && p === '/api/admin/vmd') return send(res, 200, vmdDashboard());
+    if (m === 'POST' && p === '/api/admin/vmd') return vmdUpload(req, res, url); // 본사가 직접 올리기
     const avd = p.match(/^\/api\/admin\/vmd\/([\w-]+)$/);
     if (m === 'DELETE' && avd) {
       const v = db.vmd.find((x) => x.id === avd[1]);
@@ -1971,25 +1991,7 @@ async function handle(req, res) {
     const store = cleanText(url.searchParams.get('store'), 30);
     return send(res, 200, { zones: VMD_ZONES, photos: store ? vmdOf(store).map(vmdView) : [] });
   }
-  if (m === 'POST' && p === '/api/vmd') {
-    const store = cleanText(url.searchParams.get('store'), 30);
-    const zone = url.searchParams.get('zone');
-    if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
-    if (!(zone in VMD_ZONES)) return send(res, 400, { error: '사진 위치를 골라 주세요.' });
-    if (vmdOf(store).length >= VMD_MAX_PER_STORE) return send(res, 400, { error: `사진은 매장당 ${VMD_MAX_PER_STORE}장까지예요. 예전 사진을 지우고 올려 주세요.` });
-    let buf;
-    try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return send(res, 400, { error: '사진이 너무 커요 (8MB까지).' }); }
-    const ext = imageType(buf);
-    if (!ext) return send(res, 400, { error: 'JPG·PNG·WEBP 사진만 올릴 수 있어요.' });
-    fs.mkdirSync(IMG_DIR, { recursive: true });
-    const id = crypto.randomUUID().slice(0, 12);
-    const file = `vmd-${id}.${ext}`;
-    fs.writeFileSync(path.join(IMG_DIR, file), buf);
-    const v = { id, store, zone, note: cleanText(url.searchParams.get('note'), 120), file, at: new Date().toISOString() };
-    db.vmd.push(v);
-    saveDb();
-    return send(res, 201, vmdView(v));
-  }
+  if (m === 'POST' && p === '/api/vmd') return vmdUpload(req, res, url);
   const vd = p.match(/^\/api\/vmd\/([\w-]+)$/);
   if (m === 'DELETE' && vd) {
     const store = cleanText(url.searchParams.get('store'), 30);

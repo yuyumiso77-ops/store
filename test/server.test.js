@@ -676,6 +676,11 @@ test('📷 매장 디스플레이 사진: 매장이 올리고, 관리자 대시�
   st = d.stores.find((x) => x.name === '사진테스트점');
   assert.deepStrictEqual([st.ai.score, st.ai.stale, st.ai.problems[0].fix], [5, false, '아우터로 교체']); // 점수는 1~5로 맞춤
   await up('사진테스트점', 'wall');
+  // 본사 직접 올리기 (관리자만)
+  assert.strictEqual((await fetch(base + '/api/admin/vmd?store=' + encodeURIComponent('사진테스트점') + '&zone=table', { method: 'POST', headers: { ...staff, 'Content-Type': 'image/jpeg' }, body: jpg })).status, 401);
+  const ad = await fetch(base + '/api/admin/vmd?store=' + encodeURIComponent('사진테스트점') + '&zone=table&note=' + encodeURIComponent('본사 방문'), { method: 'POST', headers: { ...admin, 'Content-Type': 'image/jpeg' }, body: jpg });
+  assert.strictEqual(ad.status, 201);
+  assert.deepStrictEqual([(await ad.json()).by], ['admin']);
   st = (await (await fetch(base + '/api/admin/vmd', { headers: admin })).json()).stores.find((x) => x.name === '사진테스트점');
   assert.strictEqual(st.ai.stale, true); // 새 사진 → 다시 진단 필요
   assert.strictEqual((await fetch(base + '/api/admin/vmd/' + a.id, { method: 'DELETE', headers: admin })).status, 200);
