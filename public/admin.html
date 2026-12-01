@@ -898,16 +898,17 @@ function renderVmd() {
   const list = r.stores.filter((s) => inMgr(s) && test(s)).sort(sorters[$('vSort').value] || sorters.recent);
   $('vStores').replaceChildren(...(list.length ? list.map(vmdCard) : [el('div', { class: 'card hint' }, r.totals.photos ? '조건에 맞는 매장이 없어요.' : '아직 사진을 올린 매장이 없어요. 매장 화면의 📷 디스플레이 탭에서 올릴 수 있어요. (주소: /?mode=photo)')]));
   const miss = r.stores.filter((s) => inMgr(s) && !s.count && !s.unknown);
-  $('vMissing').replaceChildren(...(miss.length && r.totals.photos ? [el('div', { class: 'card', style: 'margin-top:16px' },
-    el('h2', { style: 'margin:0 0 6px' }, `📭 아직 사진을 안 올린 매장 ${miss.length}`),
-    el('p', { class: 'tags', style: 'line-height:1.9' }, miss.map((s) => `${s.name}${s.manager ? `(${s.manager})` : ''}`).join(' · ')))] : []));
+  $('vMissing').replaceChildren(...(miss.length && r.totals.photos ? [fold('vMiss', `📭 아직 사진을 안 올린 매장 ${miss.length}`, '눌러서 보기', [
+    el('p', { class: 'tags', style: 'line-height:1.9;margin:0' }, miss.map((s) => `${s.name}${s.manager ? `(${s.manager})` : ''}`).join(' · '))])] : []));
 }
 function vmdCard(s) {
   const m = s.metrics;
   const days = s.last ? Math.floor((Date.now() - Date.parse(s.last)) / 864e5) : null;
-  const strip = el('div', { class: 'vstrip' }, s.photos.slice(0, 8).map((v, i) => el('figure', { onclick: () => vmdOpen(s, i) },
+  // 사진은 한 줄(최대 5장) 작은 썸네일, 나머지는 +n → 누르면 크게 보기
+  const SHOW = 5;
+  const strip = el('div', { class: 'vstrip' }, s.photos.slice(0, SHOW).map((v, i) => el('figure', { onclick: () => vmdOpen(s, i), title: `${i + 1}. ${v.zoneLabel}` + (v.note ? ` · ${v.note}` : '') },
     el('img', { src: v.url, alt: v.zoneLabel, loading: 'lazy' }), el('figcaption', {}, `${i + 1}. ${v.zoneLabel}`))),
-    s.photos.length > 8 ? el('button', { type: 'button', class: 'vmore', onclick: () => vmdOpen(s, 8) }, `+${s.photos.length - 8}`) : null);
+    s.photos.length > SHOW ? el('button', { type: 'button', class: 'vmore', onclick: () => vmdOpen(s, SHOW) }, `+${s.photos.length - SHOW}장`) : null);
   const aiBox = el('div', { class: 'vai' });
   const drawAi = () => {
     const a = s.ai;
@@ -919,12 +920,16 @@ function vmdCard(s) {
     };
     if (!VMD.aiEnabled && !a) { aiBox.replaceChildren(el('p', { class: 'hint', style: 'margin:0' }, 'AI 진단을 쓰려면 Railway Variables에 ANTHROPIC_API_KEY를 추가해 주세요.')); return; }
     if (!a) { aiBox.replaceChildren(el('div', { class: 'vai-top' }, el('span', { class: 'hint' }, '사진과 판매 데이터를 함께 보고 진열 개선점을 정리해요.'), btn)); return; }
-    aiBox.replaceChildren(
-      el('div', { class: 'vai-top' }, el('span', { class: 'vscore s' + a.score }, '★'.repeat(a.score) + '☆'.repeat(5 - a.score)), el('b', { class: 'vhead' }, a.headline), btn),
+    // 요약 한 줄 + 할 일만 먼저, 문제점·개선 방법은 '자세히'를 눌러 펼침
+    const more = el('details', { class: 'vmore-ai' }, el('summary', {}, `문제점·개선 방법 ${a.problems.length}개 자세히`),
       a.problems.length ? el('ol', { class: 'vprob' }, a.problems.map((x) => el('li', {}, el('b', {}, x.zone), ' — ', x.issue, el('div', { class: 'vfix' }, '→ ', x.fix)))) : null,
-      a.actions.length ? el('div', { class: 'vact' }, el('b', {}, '✅ 이번 주 할 일'), el('ul', {}, a.actions.map((x) => el('li', {}, x)))) : null,
       a.strengths.length ? el('p', { class: 'hint', style: 'margin:6px 0 0' }, '👍 ' + a.strengths.join(' · ')) : null,
-      el('p', { class: 'hint', style: 'margin:6px 0 0;font-size:.75rem' }, `${new Date(a.at).toLocaleString('ko-KR')} 진단` + (a.stale ? ' · ⚠️ 그 뒤 사진이 바뀌었어요' : '') + ' · AI 진단은 틀릴 수 있어요'));
+      el('p', { class: 'hint', style: 'margin:6px 0 0;font-size:.72rem' }, `${new Date(a.at).toLocaleString('ko-KR')} 진단` + (a.stale ? ' · ⚠️ 그 뒤 사진이 바뀌었어요' : '') + ' · AI 진단은 틀릴 수 있어요'));
+    aiBox.replaceChildren(
+      el('div', { class: 'vai-top' }, el('span', { class: 'vscore s' + a.score }, '★'.repeat(a.score) + '☆'.repeat(5 - a.score)), a.stale ? el('span', { class: 'tag gap' }, '사진 바뀜') : null, btn),
+      el('p', { class: 'vhead' }, a.headline),
+      a.actions.length ? el('div', { class: 'vact' }, el('b', {}, '✅ 이번 주 할 일'), el('ol', {}, a.actions.slice(0, 3).map((x) => el('li', {}, x)))) : null,
+      more);
   };
   drawAi();
   return el('div', { class: 'card vcard' },
