@@ -1506,6 +1506,17 @@ async function handle(req, res) {
       saveDb();
       return send(res, 200, { ok: true });
     }
+    // 매장 카드 삭제: 그 매장 디스플레이 사진 전부 + AI 진단 결과
+    if (m === 'DELETE' && p === '/api/admin/vmd-store') {
+      const store = cleanText(url.searchParams.get('store'), 30);
+      const list = vmdOf(store);
+      if (!store || (!list.length && !db.vmdAi[storeKey(store)])) return send(res, 404, { error: '지울 사진이 없어요.' });
+      list.forEach((v) => fs.rmSync(path.join(IMG_DIR, v.file), { force: true }));
+      db.vmd = db.vmd.filter((v) => !list.includes(v));
+      delete db.vmdAi[storeKey(store)];
+      saveDb();
+      return send(res, 200, { ok: true, deleted: list.length });
+    }
     if (m === 'POST' && p === '/api/admin/vmd-ai') {
       const store = cleanText(url.searchParams.get('store'), 30);
       try {

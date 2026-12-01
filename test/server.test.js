@@ -684,6 +684,12 @@ test('📷 매장 디스플레이 사진: 매장이 올리고, 관리자 대시�
   st = (await (await fetch(base + '/api/admin/vmd', { headers: admin })).json()).stores.find((x) => x.name === '사진테스트점');
   assert.strictEqual(st.ai.stale, true); // 새 사진 → 다시 진단 필요
   assert.strictEqual((await fetch(base + '/api/admin/vmd/' + a.id, { method: 'DELETE', headers: admin })).status, 200);
+  // 카드 삭제: 그 매장 사진·진단 전부
+  assert.strictEqual((await fetch(base + '/api/admin/vmd-store?store=' + encodeURIComponent('사진테스트점'), { method: 'DELETE', headers: staff })).status, 401);
+  const cd = await (await fetch(base + '/api/admin/vmd-store?store=' + encodeURIComponent('사진테스트점'), { method: 'DELETE', headers: admin })).json();
+  assert.ok(cd.ok && cd.deleted >= 2);
+  st = (await (await fetch(base + '/api/admin/vmd', { headers: admin })).json()).stores.find((x) => x.name === '사진테스트점');
+  assert.ok(!st || (st.count === 0 && !st.ai));
   assert.strictEqual((await fetch(base + `/api/admin/stores/${encodeURIComponent('사진테스트점')}?confirm=${encodeURIComponent('사진테스트점')}`, { method: 'DELETE', headers: admin })).status, 200);
   assert.strictEqual((await (await fetch(base + '/api/vmd/mine?store=' + encodeURIComponent('사진테스트점'), { headers: staff })).json()).photos.length, 0);
   _setAiClient(null);

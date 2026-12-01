@@ -935,7 +935,11 @@ function vmdCard(s) {
     el('div', { class: 'vcard-head' },
       el('div', {}, el('b', { class: 'vname' }, s.name), m.tier ? el('span', { class: 'tier t' + m.tier }, TIER_L[m.tier]) : null,
         el('div', { class: 'hint', style: 'font-size:.8rem' }, [s.manager, m.py ? m.py + '평' : '', m.perPy ? `평당 ${won(m.perPy)}` : ''].filter(Boolean).join(' · '))),
-      el('div', { class: 'hint', style: 'text-align:right;font-size:.8rem' }, el('b', { class: days != null && days > 14 ? 'over' : '' }, days == null ? '-' : days === 0 ? '오늘' : `${days}일 전`), el('div', {}, `사진 ${s.count}장`))),
+      el('div', { class: 'hint', style: 'text-align:right;font-size:.8rem' }, el('b', { class: days != null && days > 14 ? 'over' : '' }, days == null ? '-' : days === 0 ? '오늘' : `${days}일 전`), el('div', {}, `사진 ${s.count}장`),
+        el('button', { type: 'button', class: 'mini danger', style: 'margin-top:4px', title: '이 매장의 디스플레이 사진과 AI 진단을 모두 삭제', onclick: async () => {
+          if (!confirm(`"${s.name}" 카드를 삭제할까요?\n사진 ${s.count}장과 AI 진단 결과가 모두 지워지고 되돌릴 수 없어요.`)) return;
+          try { await api('/api/admin/vmd-store?store=' + encodeURIComponent(s.name), { method: 'DELETE' }); await loadVmdTab(); } catch (ex) { alert(ex.message); }
+        } }, '🗑 카드 삭제'))),
     el('div', { class: 'vmetrics' },
       el('span', {}, '진열률 ', el('b', {}, m.displayRate == null ? '-' : m.displayRate + '%')),
       el('span', {}, '권장 진열 SKU ', el('b', {}, m.recSku ?? '-')),
