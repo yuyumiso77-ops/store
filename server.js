@@ -683,8 +683,6 @@ function buildReport() {
         // 진열 늘릴 SKU: 팔리고 있는데(정체 아님) 진열률 70% 미만 → 최근 판매 많은 순
         expand: sr.skus.filter((x) => (x.status === 'ok' || x.status === 'slow') && x.displayRate != null && x.displayRate < 70).sort((a, b) => b.rec - a.rec).slice(0, 15).map(sk),
         // 진열 뺄 SKU: 최근 판매 거의 없음 → 진열률 높은 순 (공간을 많이 차지)
-        // 상품별 남은 재고·최근 주간 판매·시즌 끝 잔량 (기획 수량 대비 성공·실패 분석용)
-        byProduct: sr.skus.reduce((m, x) => { const a = m[x.productId] || (m[x.productId] = { recv: 0, rem: 0, rec: 0, leftover: 0, colors: [] }); a.recv += x.recv; a.rem += x.rem; a.rec = Math.round((a.rec + x.rec) * 10) / 10; a.leftover += x.leftover; a.colors.push({ color: x.color, st: x.st }); return m; }, {}),
         cut: sr.skus.filter((x) => x.status === 'stall').sort((a, b) => (b.displayRate ?? -1) - (a.displayRate ?? -1) || b.rem - a.rem).slice(0, 15).map(sk),
       };
     })() : null,
@@ -1377,12 +1375,11 @@ async function handle(req, res) {
   if (m === 'GET' && (p === '/logo.png' || p === '/favicon.png')) return serveStatic(res, p.slice(1));
 
   // 관리자
-  if (p === '/admin' || p === '/admin/report' || p === '/admin/reaction' || p.startsWith('/api/admin/')) {
+  if (p === '/admin' || p === '/admin/report' || p.startsWith('/api/admin/')) {
     if (!guard(req, res, 'admin')) return;
 
     if (m === 'GET' && p === '/admin') return serveStatic(res, 'admin.html');
     if (m === 'GET' && p === '/admin/report') return serveStatic(res, 'report.html');
-    if (m === 'GET' && p === '/admin/reaction') return serveStatic(res, 'reaction.html');
     if (m === 'GET' && p === '/api/admin/report') return send(res, 200, buildReport());
     const prp = p.match(/^\/api\/admin\/product-report\/([\w-]+)$/);
     if (m === 'GET' && prp) {
