@@ -648,6 +648,43 @@ test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체
   for (const id of [a, b]) await fetch(base + `/api/admin/products/${id}`, { method: 'DELETE', headers: admin });
 });
 
+test('📷 매장 디스플레이 사진: 매장이 올리고, 관리자 대시보드·AI 진단', async () => {
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const up = (store, zone, body = jpg, note = '') => fetch(base + `/api/vmd?store=${encodeURIComponent(store)}&zone=${zone}&note=${encodeURIComponent(note)}`, { method: 'POST', headers: { ...staff, 'Content-Type': 'image/jpeg' }, body });
+  assert.strictEqual((await up('', 'front')).status, 400); // 매장 없음
+  assert.strictEqual((await up('사진테스트점', 'nope')).status, 400); // 위치 없음
+  assert.strictEqual((await up('사진테스트점', 'rack', Buffer.from('not image'))).status, 400);
+  const a = await (await up('사진테스트점', 'front', jpg, '입구 아우터로 교체')).json();
+  await up('사진테스트점', 'rack');
+  const mine = await (await fetch(base + '/api/vmd/mine?store=' + encodeURIComponent('사진테스트점'), { headers: staff })).json();
+  assert.deepStrictEqual([mine.photos.length, mine.photos.find((x) => x.id === a.id).note, !!mine.zones.wall], [2, '입구 아우터로 교체', true]);
+  assert.strictEqual((await fetch(base + `/api/vmd/${a.id}?store=다른매장`, { method: 'DELETE', headers: staff })).status, 404); // 다른 매장 사진은 못 지움
+  assert.strictEqual((await fetch(base + '/api/admin/vmd', { headers: staff })).status, 401);
+  let d = await (await fetch(base + '/api/admin/vmd', { headers: admin })).json();
+  let st = d.stores.find((x) => x.name === '사진테스트점');
+  assert.deepStrictEqual([st.count, st.recent, st.zones, d.totals.photos >= 2], [2, true, ['front', 'rack'], true]);
+  // AI 진단: 키 없으면 안내, 가짜 클라이언트로 사진·데이터를 보내고 저장
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.strictEqual((await fetch(base + '/api/admin/vmd-ai?store=' + encodeURIComponent('사진테스트점'), { method: 'POST', headers: admin })).status, 503);
+  process.env.ANTHROPIC_API_KEY = 'test';
+  let req = null;
+  _setAiClient({ beta: { messages: { create: async (q) => { req = q; return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ headline: '입구에 아우터가 부족', score: 7, strengths: ['팬츠 컬러 정리'], problems: [{ zone: '1번 사진 입구', issue: '긴팔 위주', fix: '아우터로 교체' }], actions: ['입구 랙 아우터로'] }) }] }; } } } });
+  const r = await fetch(base + '/api/admin/vmd-ai?store=' + encodeURIComponent('사진테스트점'), { method: 'POST', headers: admin });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(req.messages[0].content.filter((c) => c.type === 'image').length, 2);
+  d = await (await fetch(base + '/api/admin/vmd', { headers: admin })).json();
+  st = d.stores.find((x) => x.name === '사진테스트점');
+  assert.deepStrictEqual([st.ai.score, st.ai.stale, st.ai.problems[0].fix], [5, false, '아우터로 교체']); // 점수는 1~5로 맞춤
+  await up('사진테스트점', 'wall');
+  st = (await (await fetch(base + '/api/admin/vmd', { headers: admin })).json()).stores.find((x) => x.name === '사진테스트점');
+  assert.strictEqual(st.ai.stale, true); // 새 사진 → 다시 진단 필요
+  assert.strictEqual((await fetch(base + '/api/admin/vmd/' + a.id, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + `/api/admin/stores/${encodeURIComponent('사진테스트점')}?confirm=${encodeURIComponent('사진테스트점')}`, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await (await fetch(base + '/api/vmd/mine?store=' + encodeURIComponent('사진테스트점'), { headers: staff })).json()).photos.length, 0);
+  _setAiClient(null);
+  delete process.env.ANTHROPIC_API_KEY;
+});
+
 test('화면 스크립트 문법 검사 (관리자·매장·리포트·공용 JS)', () => {
   const vm = require('node:vm');
   for (const f of ['admin.html', 'index.html']) {

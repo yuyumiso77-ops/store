@@ -68,9 +68,9 @@ const OPTIONS = {
 function loadDb() {
   try {
     const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null };
+    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null, vmd: d.vmd || [], vmdAi: d.vmdAi || {} };
   } catch {
-    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [] };
+    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [], vmd: [], vmdAi: {} };
   }
 }
 const db = loadDb();
@@ -524,6 +524,7 @@ function mergeStore(from, to) {
   db.displays = merge(db.displays, 'store', (d) => d.sku, 'displays');
   db.ztec = merge(db.ztec, 'store', () => 'one', 'ztec');
   db.gifts = merge(db.gifts, 'store', () => 'one', 'gifts');
+  db.vmd.forEach((v) => { if (storeKey(v.store) === fk) v.store = to; }); // 디스플레이 사진은 매장명만 바꿈
   return moved;
 }
 function deleteStoreData(store) {
@@ -532,6 +533,8 @@ function deleteStoreData(store) {
   db.ztec = db.ztec.filter((e) => !sameName(e.store, store));
   db.displays = db.displays.filter((d) => !sameName(d.store, store));
   db.gifts = db.gifts.filter((e) => !sameName(e.store, store));
+  db.vmd.filter((v) => sameName(v.store, store)).forEach((v) => fs.rmSync(path.join(IMG_DIR, v.file), { force: true }));
+  db.vmd = db.vmd.filter((v) => !sameName(v.store, store));
   return { deletedEvaluations: before[0] - db.evaluations.length, deletedZtec: before[1] - db.ztec.length, deletedDisplays: before[2] - db.displays.length, deletedGifts: before[3] - db.gifts.length };
 }
 // 1회성 정리 (2026-11-26 요청): 명단에 없는 이름 → 공식 매장명, 순천점 삭제
@@ -1077,6 +1080,136 @@ function optimalDisplay(over = {}) {
   };
 }
 
+// ---------- 📷 매장 디스플레이 사진 ----------
+// 매장이 올린 매장 전경·행거·벽면 사진 → 관리자 대시보드에서 매장별로 모아 보고, AI가 판매 데이터와 함께 진단
+const VMD_ZONES = { front: '입구·마네킹', rack: '행거(랙)', wall: '벽면·선반', table: '테이블·평대', etc: '기타' };
+const VMD_MAX_PER_STORE = 40;
+const ZONE_ORDER = Object.keys(VMD_ZONES);
+const vmdView = (v) => ({ id: v.id, store: v.store, zone: v.zone, zoneLabel: VMD_ZONES[v.zone] || '기타', note: v.note || '', url: `/images/${v.file}`, at: v.at });
+const vmdOf = (store) => { const k = storeKey(store); return db.vmd.filter((v) => storeKey(v.store) === k).sort((a, b) => String(b.at).localeCompare(String(a.at))); };
+const vmdBasis = (list) => list.map((v) => v.id).sort().join(',');
+function vmdDashboard() {
+  let opt = null;
+  try { opt = optimalDisplay(); } catch { opt = null; }
+  const optBy = new Map(((opt && opt.ready && opt.stores) || []).map((s) => [storeKey(s.name), s]));
+  const rep = displayReport();
+  const dispBy = new Map(rep.stores.map((s) => [storeKey(s.name), s]));
+  const roster = db.stores.length ? db.stores.map((s) => ({ name: s.name, code: s.code || '', manager: s.manager || '', channel: s.channel || '' })) : [];
+  const known = new Set(roster.map((s) => storeKey(s.name)));
+  [...new Set(db.vmd.map((v) => v.store))].forEach((n) => { if (!known.has(storeKey(n))) { known.add(storeKey(n)); roster.push({ name: n, code: '', manager: '', channel: '', unknown: true }); } });
+  const week = Date.now() - 7 * 864e5;
+  const stores = roster.map((s) => {
+    const list = vmdOf(s.name);
+    const o = optBy.get(storeKey(s.name)), d = dispBy.get(storeKey(s.name));
+    const ai = db.vmdAi[storeKey(s.name)] || null;
+    const base = d ? d.checked - d.notReceived : 0;
+    return {
+      // 사진 순서: 입구 → 행거 → 벽면 → 테이블 → 기타, 같은 위치는 최근 것부터
+      ...s, photos: list.slice().sort((x, y) => ZONE_ORDER.indexOf(x.zone) - ZONE_ORDER.indexOf(y.zone) || String(y.at).localeCompare(String(x.at))).map(vmdView), count: list.length, last: list[0] ? list[0].at : null, recent: list.some((v) => Date.parse(v.at) >= week),
+      zones: Object.keys(VMD_ZONES).filter((z) => list.some((v) => v.zone === z)),
+      metrics: {
+        tier: o ? o.tier : '', py: o ? o.py : null, perPy: o ? o.perPy : null, recSku: o ? o.recSku : null,
+        shown: d ? d.shown : null, displayRate: base > 0 ? Math.round((d.shown / base) * 100) : null,
+        toHang: o ? o.survey.toHang : null, toRemove: o ? o.survey.toRemove : null,
+      },
+      ai: ai ? { ...ai.result, at: ai.at, stale: ai.basis !== vmdBasis(list) } : null,
+    };
+  });
+  const withPhotos = stores.filter((s) => s.count);
+  return {
+    zones: VMD_ZONES, aiEnabled: !!process.env.ANTHROPIC_API_KEY,
+    totals: { stores: stores.length, withPhotos: withPhotos.length, photos: db.vmd.length, recent: stores.filter((s) => s.recent).length, missing: stores.filter((s) => !s.count && !s.unknown).length, reviewed: stores.filter((s) => s.ai && !s.ai.stale).length },
+    stores,
+  };
+}
+const VMD_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline', 'score', 'strengths', 'problems', 'actions'],
+  properties: {
+    headline: { type: 'string', description: '이 매장 디스플레이 상태를 한두 문장으로' },
+    score: { type: 'integer', description: '판매 극대화 관점의 디스플레이 점수 1~5 (5가 가장 좋음)' },
+    strengths: { type: 'array', items: { type: 'string' }, description: '잘 되어 있는 점 (최대 3개)' },
+    problems: {
+      type: 'array',
+      description: '문제점과 개선 방법 (중요한 순, 최대 5개)',
+      items: { type: 'object', additionalProperties: false, required: ['zone', 'issue', 'fix'], properties: { zone: { type: 'string', description: '사진 속 위치 (예: 입구 테이블, 2번 사진 행거)' }, issue: { type: 'string' }, fix: { type: 'string' } } },
+    },
+    actions: { type: 'array', items: { type: 'string' }, description: '매장이 이번 주에 바로 할 일 (우선순위 순, 최대 5개, 품번이 있으면 품번으로)' },
+  },
+};
+const VMD_SYSTEM = [
+  '당신은 골프웨어 브랜드(FootJoy) 백화점 매장의 VMD(비주얼 머천다이징) 컨설턴트입니다.',
+  '매장이 올린 디스플레이 사진과 판매·진열 데이터를 함께 보고, 작은 매장 공간에서 판매를 최대로 만드는 진열 개선점을 한국어로 정리합니다.',
+  '판단 기준: 지금 잘 팔리는 복종·SKU가 좋은 자리(입구·마네킹·랙 끝)에 있는지, 안 팔리거나 비시즌 상품이 자리를 차지하는지, 앞면 진열·코디 제안, 컬러·복종 정리, 랙 밀도, 매장이 비어 보이거나 너무 빽빽한지.',
+  '사진에서 보이는 것만 말하고, 보이지 않는 것은 추측하지 마세요. 데이터에 있는 품번은 그대로 쓰고, 사진 속 상품의 품번은 지어내지 마세요.',
+  '각 항목은 매장 직원이 바로 이해할 수 있는 짧은 문장으로 씁니다.',
+].join('\n');
+function vmdContext(store) {
+  const lines = [`매장: ${store}`];
+  try {
+    const o = optimalDisplay();
+    const s = o.ready && o.stores.find((x) => storeKey(x.name) === storeKey(store));
+    if (s) {
+      const T = { A: '상위', B: '중위', C: '하위' };
+      lines.push(`등급(평당 매출): ${T[s.tier] || '-'} · 평수 ${s.py ?? '-'}평 · 권장 진열 SKU ${s.recSku}개 · 지금 진열 SKU(매장 체크) ${s.survey.checked ? s.survey.shown : '미체크'}`);
+      const f = (x) => `${x.code} ${x.color}(${x.type}, 이 매장 예상 주 ${x.expWeek}장, 재고 ${x.stock})`;
+      if (s.detail.toHang.length) lines.push('걸어야 할 SKU (판매 예상 높은데 진열 안 됨, 재고 있음): ' + s.detail.toHang.slice(0, 10).map(f).join('; '));
+      if (s.detail.toRemove.length) lines.push('빼도 되는 SKU (진열 중인데 판매 예상 낮음): ' + s.detail.toRemove.slice(0, 10).map(f).join('; '));
+      if (o.seasonal && o.seasonal.types) lines.push('복종별 계절 지수(1보다 크면 지금 수요 상승): ' + o.seasonal.types.slice(0, 14).map((t) => `${t.type} ${t.factor}`).join(', '));
+    }
+  } catch { /* 판매 자료 없음 */ }
+  try {
+    const sr = sellReview();
+    if (sr.ready) {
+      lines.push(`전체 판매율(기획 대비) ${sr.totals.st}% · 시즌 끝까지 약 ${sr.weeksLeft}주`);
+      lines.push('복종별 판매율·소진 전망: ' + sr.groups.map((g) => `${g.group} ${g.st}% (주 ${Math.round(g.rec)}장, 소진 ${g.cover == null ? '-' : Math.round(g.cover) + '주'})`).join('; '));
+      const hot = sr.skus.filter((x) => x.status === 'hot').slice(0, 5), stall = sr.skus.filter((x) => x.status === 'stall').slice(0, 8);
+      if (hot.length) lines.push('품절 임박(잘 팔림): ' + hot.map((x) => `${x.code} ${x.color}`).join(', '));
+      if (stall.length) lines.push('판매 정체(진열 빼기 후보): ' + stall.map((x) => `${x.code} ${x.color}`).join(', '));
+    }
+  } catch { /* 판매현황표 없음 */ }
+  return lines.join('\n');
+}
+async function runVmdReview(store) {
+  const ai = getAi();
+  if (!ai) throw Object.assign(new Error('AI 진단을 쓰려면 Railway Variables에 ANTHROPIC_API_KEY를 추가해 주세요.'), { status: 503 });
+  const list = vmdOf(store);
+  if (!list.length) throw Object.assign(new Error('이 매장은 올린 사진이 없어요.'), { status: 400 });
+  const pick = list.slice(0, 8); // 최근 8장
+  const MT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const content = [];
+  pick.forEach((v, i) => {
+    const ext = v.file.split('.').pop().toLowerCase();
+    const data = fs.readFileSync(path.join(IMG_DIR, v.file)).toString('base64');
+    content.push({ type: 'text', text: `${i + 1}번 사진 · ${VMD_ZONES[v.zone] || '기타'}${v.note ? ' · 매장 메모: ' + v.note : ''} · ${new Date(v.at).toLocaleDateString('ko-KR')}` });
+    content.push({ type: 'image', source: { type: 'base64', media_type: MT[ext] || 'image/jpeg', data } });
+  });
+  content.push({ type: 'text', text: `# 판매·진열 데이터\n${vmdContext(store)}\n\n위 사진과 데이터를 함께 보고 이 매장 디스플레이를 진단해 주세요.` });
+  const key = 'vmd:' + storeKey(store);
+  if (inflight.has(key)) return inflight.get(key);
+  const job = (async () => {
+    const response = await ai.beta.messages.create({
+      model: 'claude-opus-5-5',
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: VMD_SYSTEM,
+      output_config: { format: { type: 'json_schema', schema: VMD_SCHEMA } },
+      messages: [{ role: 'user', content }],
+    });
+    if (response.stop_reason === 'refusal') throw Object.assign(new Error('AI가 이 사진을 진단하지 못했어요.'), { status: 502 });
+    if (response.stop_reason === 'max_tokens') throw Object.assign(new Error('진단이 너무 길어져 중단됐어요. 다시 시도해 주세요.'), { status: 502 });
+    const result = JSON.parse(response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+    result.score = Math.max(1, Math.min(5, Math.round(Number(result.score) || 3)));
+    db.vmdAi[storeKey(store)] = { at: new Date().toISOString(), basis: vmdBasis(list), photos: pick.length, result };
+    saveDb();
+    return result;
+  })();
+  inflight.set(key, job);
+  try { return await job; } finally { inflight.delete(key); }
+}
+
 // ---------- AI 의견 요약 (Claude API) ----------
 // Railway Variables 에 ANTHROPIC_API_KEY 를 넣으면 켜짐
 let aiClient = null;
@@ -1343,6 +1476,27 @@ async function handle(req, res) {
 
     // ---- 진열 현황 ----
     if (m === 'GET' && p === '/api/admin/display') return send(res, 200, displayReport());
+    // 📷 매장 디스플레이 대시보드
+    if (m === 'GET' && p === '/api/admin/vmd') return send(res, 200, vmdDashboard());
+    const avd = p.match(/^\/api\/admin\/vmd\/([\w-]+)$/);
+    if (m === 'DELETE' && avd) {
+      const v = db.vmd.find((x) => x.id === avd[1]);
+      if (!v) return send(res, 404, { error: '사진이 없어요.' });
+      fs.rmSync(path.join(IMG_DIR, v.file), { force: true });
+      db.vmd = db.vmd.filter((x) => x !== v);
+      saveDb();
+      return send(res, 200, { ok: true });
+    }
+    if (m === 'POST' && p === '/api/admin/vmd-ai') {
+      const store = cleanText(url.searchParams.get('store'), 30);
+      try {
+        const result = await runVmdReview(store);
+        return send(res, 200, { ok: true, result });
+      } catch (ex) {
+        console.error('디스플레이 AI 진단 실패:', ex.status, ex.message);
+        return send(res, ex.status && ex.status < 600 ? (ex.status === 401 ? 502 : ex.status) : 500, { error: ex.status === 401 ? 'AI 키를 확인해 주세요.' : ex.status === 429 ? 'AI 사용량이 많아요. 잠시 뒤 다시 시도해 주세요.' : ex.message || 'AI 진단에 실패했어요.' });
+      }
+    }
     if (m === 'GET' && p === '/api/admin/display-analysis') return send(res, 200, displayAnalysis());
     if (m === 'GET' && p === '/api/admin/stock-analysis') return send(res, 200, stockAnalysis());
     if (m === 'GET' && p === '/api/admin/sell-review') return send(res, 200, sellReview());
@@ -1810,6 +1964,41 @@ async function handle(req, res) {
     else db.ztec.push({ id: crypto.randomUUID(), createdAt: data.updatedAt, ...data });
     saveDb();
     return send(res, existing ? 200 : 201, { ok: true, updated: !!existing });
+  }
+
+  // 📷 매장 디스플레이 사진 (매장용): 올리기·내 사진 보기·지우기
+  if (m === 'GET' && p === '/api/vmd/mine') {
+    const store = cleanText(url.searchParams.get('store'), 30);
+    return send(res, 200, { zones: VMD_ZONES, photos: store ? vmdOf(store).map(vmdView) : [] });
+  }
+  if (m === 'POST' && p === '/api/vmd') {
+    const store = cleanText(url.searchParams.get('store'), 30);
+    const zone = url.searchParams.get('zone');
+    if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
+    if (!(zone in VMD_ZONES)) return send(res, 400, { error: '사진 위치를 골라 주세요.' });
+    if (vmdOf(store).length >= VMD_MAX_PER_STORE) return send(res, 400, { error: `사진은 매장당 ${VMD_MAX_PER_STORE}장까지예요. 예전 사진을 지우고 올려 주세요.` });
+    let buf;
+    try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return send(res, 400, { error: '사진이 너무 커요 (8MB까지).' }); }
+    const ext = imageType(buf);
+    if (!ext) return send(res, 400, { error: 'JPG·PNG·WEBP 사진만 올릴 수 있어요.' });
+    fs.mkdirSync(IMG_DIR, { recursive: true });
+    const id = crypto.randomUUID().slice(0, 12);
+    const file = `vmd-${id}.${ext}`;
+    fs.writeFileSync(path.join(IMG_DIR, file), buf);
+    const v = { id, store, zone, note: cleanText(url.searchParams.get('note'), 120), file, at: new Date().toISOString() };
+    db.vmd.push(v);
+    saveDb();
+    return send(res, 201, vmdView(v));
+  }
+  const vd = p.match(/^\/api\/vmd\/([\w-]+)$/);
+  if (m === 'DELETE' && vd) {
+    const store = cleanText(url.searchParams.get('store'), 30);
+    const v = db.vmd.find((x) => x.id === vd[1]);
+    if (!v || !store || storeKey(v.store) !== storeKey(store)) return send(res, 404, { error: '사진이 없어요.' });
+    fs.rmSync(path.join(IMG_DIR, v.file), { force: true });
+    db.vmd = db.vmd.filter((x) => x !== v);
+    saveDb();
+    return send(res, 200, { ok: true });
   }
 
   // 사은품 니즈 (매장당 1회, 다시 저장하면 수정)

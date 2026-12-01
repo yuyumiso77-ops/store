@@ -16,8 +16,28 @@
     <button type="button" data-tab="analysis">고객 반응 분석</button>
     <button type="button" data-tab="display">진열 현황</button>
     <button type="button" data-tab="gift">사은품 니즈</button>
+    <button type="button" data-tab="vmd">📷 매장 디스플레이</button>
     <button type="button" data-tab="stores">매장 참여 현황</button>
   </div>
+
+  <div id="tabVmd" hidden>
+    <div class="product-head">
+      <div>
+        <h1>매장 디스플레이</h1>
+        <p class="sub">매장이 올린 디스플레이 사진을 매장별로 모아 보고, 판매 데이터와 함께 AI로 진열 개선점을 정리해요.</p>
+      </div>
+      <div class="actions"><a class="btn" href="/?mode=photo" target="_blank">📷 매장 사진 올리기 화면</a></div>
+    </div>
+    <div class="card"><div class="stats" id="vStats"></div></div>
+    <div class="chips bold-chips" id="vMgr" style="margin-bottom:8px"></div>
+    <div class="row" style="align-items:center;margin-bottom:12px">
+      <div class="chips" id="vFilter" style="flex:1 1 auto"></div>
+      <label class="hint">정렬 <select id="vSort"><option value="recent">최근 올린 순</option><option value="tier">평당 매출 높은 순</option><option value="score">AI 점수 낮은 순</option><option value="name">매장명 순</option></select></label>
+    </div>
+    <div id="vStores" class="vstores"></div>
+    <div id="vMissing"></div>
+  </div>
+  <div class="vlb" id="vLb" hidden><div class="vlb-in"><img id="vLbImg" alt=""><div class="vlb-bar"><span id="vLbCap"></span><span class="vlb-btns"><button type="button" class="btn" id="vLbPrev">‹ 이전</button><button type="button" class="btn" id="vLbNext">다음 ›</button><button type="button" class="btn danger" id="vLbDel">🗑 삭제</button><button type="button" class="btn" id="vLbClose">닫기</button></span></div></div></div>
 
   <div id="tabGift" hidden>
     <div class="product-head">
@@ -788,7 +808,8 @@ async function load() {
 let DREP = null, DL = '', DT = '';
 const DOPEN = new Set();
 function setTab(t) {
-  const tab = ['display', 'stores', 'gift'].includes(t) ? t : 'analysis';
+  const tab = ['display', 'stores', 'gift', 'vmd'].includes(t) ? t : 'analysis';
+  $('tabVmd').hidden = tab !== 'vmd';
   $('tabGift').hidden = tab !== 'gift';
   $('tabDisplay').hidden = tab !== 'display';
   $('tabStores').hidden = tab !== 'stores';
@@ -798,7 +819,96 @@ function setTab(t) {
   if (tab === 'display') loadDisplayTab();
   if (tab === 'stores') loadStoresTab();
   if (tab === 'gift') loadGiftTab();
+  if (tab === 'vmd') loadVmdTab();
 }
+
+// ---- 📷 매장 디스플레이 대시보드 ----
+let VMD = null, V_MGR = '', V_F = '', V_LB = null;
+const TIER_L = { A: '상위', B: '중위', C: '하위' };
+async function loadVmdTab() {
+  if (!VMD) $('vStores').replaceChildren(el('p', { class: 'hint' }, '불러오는 중…'));
+  VMD = await api('/api/admin/vmd');
+  renderVmd();
+}
+function renderVmd() {
+  const r = VMD, t = r.totals;
+  $('vStats').replaceChildren(
+    stat(`${t.withPhotos} / ${t.stores}`, '사진 올린 매장'),
+    stat(t.recent + '매장', '최근 7일 업데이트'),
+    stat(t.photos + '장', '전체 사진'),
+    stat(t.missing + '매장', '아직 안 올린 매장'),
+    stat(`${t.reviewed} / ${t.withPhotos}`, '🤖 AI 진단 완료'));
+  const mgrs = [...new Set(r.stores.map((s) => s.manager).filter(Boolean))];
+  const inMgr = (s) => !V_MGR || s.manager === V_MGR;
+  $('vMgr').replaceChildren(...(mgrs.length > 1 ? [['', '전체 담당자'], ...mgrs.map((m) => [m, m])].map(([k, l]) =>
+    el('button', { type: 'button', class: V_MGR === k ? 'on' : '', onclick: () => { V_MGR = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => (!k || s.manager === k) && s.count).length}`)) : []));
+  const F = [['', '사진 있는 매장', (s) => s.count], ['recent', '최근 7일', (s) => s.recent], ['todo', '🤖 진단 필요', (s) => s.count && (!s.ai || s.ai.stale)], ['low', '⚠️ 점수 3점 이하', (s) => s.ai && s.ai.score <= 3]];
+  $('vFilter').replaceChildren(...F.map(([k, l, f]) => el('button', { type: 'button', class: V_F === k ? 'on' : '', onclick: () => { V_F = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => inMgr(s) && f(s)).length}`)));
+  const test = F.find(([k]) => k === V_F)[2];
+  const perPy = (s) => s.metrics.perPy || 0;
+  const sorters = { recent: (a, b) => String(b.last).localeCompare(String(a.last)), tier: (a, b) => perPy(b) - perPy(a), score: (a, b) => (a.ai ? a.ai.score : 9) - (b.ai ? b.ai.score : 9), name: (a, b) => a.name.localeCompare(b.name) };
+  const list = r.stores.filter((s) => inMgr(s) && test(s)).sort(sorters[$('vSort').value] || sorters.recent);
+  $('vStores').replaceChildren(...(list.length ? list.map(vmdCard) : [el('div', { class: 'card hint' }, r.totals.photos ? '조건에 맞는 매장이 없어요.' : '아직 사진을 올린 매장이 없어요. 매장 화면의 📷 디스플레이 탭에서 올릴 수 있어요. (주소: /?mode=photo)')]));
+  const miss = r.stores.filter((s) => inMgr(s) && !s.count && !s.unknown);
+  $('vMissing').replaceChildren(...(miss.length && r.totals.photos ? [el('div', { class: 'card', style: 'margin-top:16px' },
+    el('h2', { style: 'margin:0 0 6px' }, `📭 아직 사진을 안 올린 매장 ${miss.length}`),
+    el('p', { class: 'tags', style: 'line-height:1.9' }, miss.map((s) => `${s.name}${s.manager ? `(${s.manager})` : ''}`).join(' · ')))] : []));
+}
+function vmdCard(s) {
+  const m = s.metrics;
+  const days = s.last ? Math.floor((Date.now() - Date.parse(s.last)) / 864e5) : null;
+  const strip = el('div', { class: 'vstrip' }, s.photos.slice(0, 8).map((v, i) => el('figure', { onclick: () => vmdOpen(s, i) },
+    el('img', { src: v.url, alt: v.zoneLabel, loading: 'lazy' }), el('figcaption', {}, `${i + 1}. ${v.zoneLabel}`))),
+    s.photos.length > 8 ? el('button', { type: 'button', class: 'vmore', onclick: () => vmdOpen(s, 8) }, `+${s.photos.length - 8}`) : null);
+  const aiBox = el('div', { class: 'vai' });
+  const drawAi = () => {
+    const a = s.ai;
+    const btn = el('button', { type: 'button', class: 'btn' + (a && !a.stale ? '' : ' accent') }, a ? (a.stale ? '🔄 새 사진으로 다시 진단' : '🔄 다시 진단') : '🤖 AI 진단');
+    btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = '사진 보는 중… (20~60초)';
+      try { await api('/api/admin/vmd-ai?store=' + encodeURIComponent(s.name), { method: 'POST' }); await loadVmdTab(); }
+      catch (ex) { btn.disabled = false; btn.textContent = '🤖 AI 진단'; alert(ex.message); }
+    };
+    if (!VMD.aiEnabled && !a) { aiBox.replaceChildren(el('p', { class: 'hint', style: 'margin:0' }, 'AI 진단을 쓰려면 Railway Variables에 ANTHROPIC_API_KEY를 추가해 주세요.')); return; }
+    if (!a) { aiBox.replaceChildren(el('div', { class: 'vai-top' }, el('span', { class: 'hint' }, '사진과 판매 데이터를 함께 보고 진열 개선점을 정리해요.'), btn)); return; }
+    aiBox.replaceChildren(
+      el('div', { class: 'vai-top' }, el('span', { class: 'vscore s' + a.score }, '★'.repeat(a.score) + '☆'.repeat(5 - a.score)), el('b', { class: 'vhead' }, a.headline), btn),
+      a.problems.length ? el('ol', { class: 'vprob' }, a.problems.map((x) => el('li', {}, el('b', {}, x.zone), ' — ', x.issue, el('div', { class: 'vfix' }, '→ ', x.fix)))) : null,
+      a.actions.length ? el('div', { class: 'vact' }, el('b', {}, '✅ 이번 주 할 일'), el('ul', {}, a.actions.map((x) => el('li', {}, x)))) : null,
+      a.strengths.length ? el('p', { class: 'hint', style: 'margin:6px 0 0' }, '👍 ' + a.strengths.join(' · ')) : null,
+      el('p', { class: 'hint', style: 'margin:6px 0 0;font-size:.75rem' }, `${new Date(a.at).toLocaleString('ko-KR')} 진단` + (a.stale ? ' · ⚠️ 그 뒤 사진이 바뀌었어요' : '') + ' · AI 진단은 틀릴 수 있어요'));
+  };
+  drawAi();
+  return el('div', { class: 'card vcard' },
+    el('div', { class: 'vcard-head' },
+      el('div', {}, el('b', { class: 'vname' }, s.name), m.tier ? el('span', { class: 'tier t' + m.tier }, TIER_L[m.tier]) : null,
+        el('div', { class: 'hint', style: 'font-size:.8rem' }, [s.manager, m.py ? m.py + '평' : '', m.perPy ? `평당 ${won(m.perPy)}` : ''].filter(Boolean).join(' · '))),
+      el('div', { class: 'hint', style: 'text-align:right;font-size:.8rem' }, el('b', { class: days != null && days > 14 ? 'over' : '' }, days == null ? '-' : days === 0 ? '오늘' : `${days}일 전`), el('div', {}, `사진 ${s.count}장`))),
+    el('div', { class: 'vmetrics' },
+      el('span', {}, '진열률 ', el('b', {}, m.displayRate == null ? '-' : m.displayRate + '%')),
+      el('span', {}, '권장 진열 SKU ', el('b', {}, m.recSku ?? '-')),
+      el('span', {}, '걸기 후보 ', el('b', {}, m.toHang ?? '-')),
+      el('span', {}, '빼기 후보 ', el('b', {}, m.toRemove ?? '-')),
+      el('span', {}, '구역 ', el('b', {}, s.zones.map((z) => VMD.zones[z]).join('·') || '-'))),
+    strip, aiBox);
+}
+function vmdOpen(s, i) { V_LB = { s, i: Math.min(i, s.photos.length - 1) }; vmdLb(); $('vLb').hidden = false; }
+function vmdLb() {
+  const { s, i } = V_LB, v = s.photos[i];
+  $('vLbImg').src = v.url;
+  $('vLbCap').textContent = `${s.name} · ${i + 1}/${s.photos.length} · ${v.zoneLabel} · ${new Date(v.at).toLocaleString('ko-KR')}` + (v.note ? ` · ${v.note}` : '');
+}
+$('vLbClose').onclick = () => ($('vLb').hidden = true);
+$('vLb').onclick = (e) => { if (e.target === $('vLb')) $('vLb').hidden = true; };
+$('vLbPrev').onclick = () => { V_LB.i = (V_LB.i - 1 + V_LB.s.photos.length) % V_LB.s.photos.length; vmdLb(); };
+$('vLbNext').onclick = () => { V_LB.i = (V_LB.i + 1) % V_LB.s.photos.length; vmdLb(); };
+$('vLbDel').onclick = async () => {
+  const v = V_LB.s.photos[V_LB.i];
+  if (!confirm('이 사진을 삭제할까요? 되돌릴 수 없어요.')) return;
+  try { await api('/api/admin/vmd/' + v.id, { method: 'DELETE' }); $('vLb').hidden = true; loadVmdTab(); } catch (ex) { alert(ex.message); }
+};
+document.addEventListener('keydown', (e) => { if ($('vLb').hidden) return; if (e.key === 'Escape') $('vLb').hidden = true; if (e.key === 'ArrowLeft') $('vLbPrev').click(); if (e.key === 'ArrowRight') $('vLbNext').click(); });
+$('vSort').onchange = () => VMD && renderVmd();
 
 // ---- 🎁 사은품 니즈 ----
 let OPTS_P = null;

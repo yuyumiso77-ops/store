@@ -15,10 +15,12 @@
     <button type="button" data-mode="eval">📝 상품 평가</button>
     <button type="button" data-mode="display">📦 진열 체크</button>
     <button type="button" data-mode="gift">🎁 사은품</button>
+    <button type="button" data-mode="photo">📷 디스플레이</button>
   </div>
   <h1 id="pageTitle">상품 반응 평가</h1>
   <p class="sub mode-eval">상품 사진을 보고, 그동안 판매하면서 느낀 고객 반응을 정리해 주세요. 상품마다 한 번씩 평가하면 됩니다.</p>
   <p class="sub mode-gift">2026년 한 해 동안 매장에서 느낀 <b>구매 사은품</b>에 대한 고객 반응과 바람을 알려 주세요. <b>매장당 한 번</b>만 쓰면 되고, 나중에 고칠 수 있어요.</p>
+  <p class="sub mode-photo">매장 입구·행거·벽면 사진을 찍어 올려 주세요. 본사에서 판매 데이터와 함께 보고 <b>진열 개선</b>에 써요. 진열을 바꿀 때마다 새로 올려 주면 좋아요.</p>
   <p class="sub mode-display">지금 매장에 컬러(SKU)별로 진열돼 있는지 눌러 주세요. <b>누르는 즉시 저장</b>되고, 다시 누르면 취소돼요.</p>
 
   <form id="form" novalidate>
@@ -189,6 +191,20 @@
           <p class="error" id="gError"></p>
         </div>
       </fieldset>
+    </div>
+    <div class="mode-photo">
+      <div class="card">
+        <span class="q" style="margin-top:0">1. 사진 위치</span>
+        <div class="chips" id="vZone"></div>
+        <label class="q" for="vNote" style="margin-top:14px">2. 메모 (선택)</label>
+        <input type="text" id="vNote" maxlength="120" placeholder="예: 12/1 입구 랙 아우터로 교체">
+        <label class="btn primary vbtn" id="vPick"><input type="file" id="vFile" accept="image/*" multiple hidden>📷 사진 찍기 · 고르기 (여러 장 가능)</label>
+        <p class="hint" id="vStatus">매장을 선택하면 올릴 수 있어요.</p>
+      </div>
+      <div class="card">
+        <div class="ztec-head"><span class="q" style="margin:0">올린 사진</span><b class="hint" id="vCount"></b></div>
+        <div class="vgrid" id="vList"></div>
+      </div>
     </div>
   </form>
   <div class="toast" id="toast" role="status"></div>
@@ -365,7 +381,7 @@ async function init() {
     $('storeWarn').textContent = warn ? '⚠️ 조사 대상 매장 목록에 없는 이름이에요. 입력칸을 누르면 나오는 목록에서 골라 주세요.' : '';
   };
   $('staff').addEventListener('change', normStore, true);
-  $('staff').onchange = () => { loadMine(); loadZtec(); if (MODE === 'display') loadDisplay(); if (MODE === 'gift') loadGift(); };
+  $('staff').onchange = () => { loadMine(); loadZtec(); if (MODE === 'display') loadDisplay(); if (MODE === 'gift') loadGift(); if (MODE === 'photo') loadVmd(); };
   $('modeTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   $('dSearch').oninput = renderDisplay;
   $('dTodo').onchange = renderDisplay;
@@ -560,14 +576,74 @@ async function saveGift() {
   }
 }
 
+// ---- 📷 매장 디스플레이 사진: 고른 사진을 1600px JPEG로 줄여서 올림 ----
+let V_ZONE = 'front', V_ZONES = {};
+function vEl(tag, attrs, ...kids) { const n = document.createElement(tag); Object.entries(attrs || {}).forEach(([k, v]) => (k === 'class' ? (n.className = v) : k.startsWith('on') ? (n[k] = v) : n.setAttribute(k, v))); kids.flat().forEach((c) => c != null && c !== '' && n.append(c instanceof Node ? c : document.createTextNode(String(c)))); return n; }
+function drawZones() {
+  $('vZone').replaceChildren(...Object.entries(V_ZONES).map(([k, l]) => vEl('button', { type: 'button', class: V_ZONE === k ? 'on' : '', onclick: () => { V_ZONE = k; drawZones(); } }, l)));
+}
+async function loadVmd(keepStatus) {
+  const store = $('staff').value.trim();
+  const r = await (await fetch('/api/vmd/mine?store=' + encodeURIComponent(store))).json();
+  V_ZONES = r.zones; drawZones();
+  $('vPick').classList.toggle('disabled', !store);
+  $('vFile').disabled = !store;
+  if (!store) $('vStatus').textContent = '⬆️ 위에서 매장을 먼저 선택해 주세요.';
+  else if (!keepStatus && !$('vStatus').dataset.busy) $('vStatus').textContent = r.photos.length ? `마지막으로 올린 날: ${new Date(r.photos[0].at).toLocaleDateString('ko-KR')}` : '아직 올린 사진이 없어요. 입구·행거·벽면을 한 장씩 찍어 주세요.';
+  $('vCount').textContent = r.photos.length ? `${r.photos.length}장` : '';
+  $('vList').replaceChildren(...(r.photos.length ? r.photos.map((v) => vEl('figure', { class: 'vitem' },
+    vEl('img', { src: v.url, alt: v.zoneLabel, loading: 'lazy', onclick: () => window.open(v.url, '_blank') }),
+    vEl('figcaption', {}, vEl('b', {}, v.zoneLabel), ' · ' + new Date(v.at).toLocaleDateString('ko-KR'), v.note ? vEl('div', {}, v.note) : null,
+      vEl('button', { type: 'button', class: 'mini danger', title: '이 사진 지우기', onclick: async () => {
+        if (!confirm('이 사진을 지울까요?')) return;
+        await fetch(`/api/vmd/${v.id}?store=` + encodeURIComponent(store), { method: 'DELETE' }); loadVmd();
+      } }, '지우기'))))
+    : [vEl('p', { class: 'hint' }, '올린 사진이 여기에 보여요.')]));
+}
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 읽지 못했어요.'))), 'image/jpeg', 0.82);
+    };
+    img.onerror = () => reject(new Error('사진을 읽지 못했어요. (JPG·PNG 사진을 골라 주세요)'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+$('vFile').onchange = async () => {
+  const files = [...$('vFile').files]; $('vFile').value = '';
+  const store = $('staff').value.trim();
+  if (!store || !files.length) return;
+  $('vStatus').dataset.busy = '1';
+  let ok = 0, fail = '';
+  for (const [i, f] of files.entries()) {
+    $('vStatus').textContent = `올리는 중… ${i + 1}/${files.length}`;
+    try {
+      const blob = await shrink(f);
+      const q = new URLSearchParams({ store, zone: V_ZONE, note: $('vNote').value.trim() });
+      const r = await fetch('/api/vmd?' + q, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '올리지 못했어요.');
+      ok++;
+    } catch (ex) { fail = ex.message; }
+  }
+  delete $('vStatus').dataset.busy;
+  $('vStatus').textContent = (ok ? `✅ ${ok}장 올렸어요.` : '') + (fail ? ` ❌ ${fail}` : '');
+  if (ok) { $('vNote').value = ''; toast(`사진 ${ok}장을 올렸어요`); }
+  loadVmd(true);
+};
 function setMode(m) {
-  MODE = ['display', 'gift'].includes(m) ? m : 'eval';
+  MODE = ['display', 'gift', 'photo'].includes(m) ? m : 'eval';
   document.body.dataset.mode = MODE;
   $('modeTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === MODE));
-  $('pageTitle').textContent = MODE === 'display' ? '진열 현황 체크' : MODE === 'gift' ? '사은품 니즈 조사' : '상품 반응 평가';
+  $('pageTitle').textContent = MODE === 'display' ? '진열 현황 체크' : MODE === 'gift' ? '사은품 니즈 조사' : MODE === 'photo' ? '매장 디스플레이 사진' : '상품 반응 평가';
   try { localStorage.setItem('mode', MODE); } catch {}
   if (MODE === 'display') loadDisplay();
   else if (MODE === 'gift') loadGift();
+  else if (MODE === 'photo') loadVmd();
   else if (OPTS) loadMine(); // 다른 탭에서 바뀐 내용 반영
 }
 async function loadDisplay() {

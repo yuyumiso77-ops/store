@@ -258,6 +258,18 @@ code { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; }
 body:not([data-mode="eval"]) .mode-eval { display: none !important; }
 body:not([data-mode="display"]) .mode-display { display: none !important; }
 body:not([data-mode="gift"]) .mode-gift { display: none !important; }
+body:not([data-mode="photo"]) .mode-photo { display: none !important; }
+/* 📷 디스플레이 사진 */
+.vbtn { display: block; text-align: center; margin-top: 14px; cursor: pointer; }
+.vbtn.disabled { opacity: .5; pointer-events: none; }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.vitem { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.vitem img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; cursor: zoom-in; }
+.vitem figcaption { padding: 6px 8px; font-size: .78rem; color: var(--muted); line-height: 1.5; }
+.vitem figcaption b { color: var(--text); }
+.vitem figcaption .mini { margin-top: 4px; }
+.modetabs button { min-width: 0; }
+@media (max-width: 480px) { .modetabs { gap: 2px; } .modetabs button { padding: 9px 2px; font-size: .78rem; line-height: 1.25; word-break: keep-all; } }
 fieldset.gift { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.gift:disabled { opacity: .55; }
 .modetabs { display: flex; gap: 6px; margin: 0 0 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
