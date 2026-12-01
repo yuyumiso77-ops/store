@@ -1144,7 +1144,7 @@ function vmdDashboard() {
 const VMD_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'score', 'strengths', 'problems', 'actions'],
+  required: ['headline', 'score', 'strengths', 'problems'],
   properties: {
     headline: { type: 'string', description: '이 매장 디스플레이 상태를 한두 문장으로' },
     score: { type: 'integer', description: '판매 극대화 관점의 디스플레이 점수 1~5 (5가 가장 좋음)' },
@@ -1152,9 +1152,8 @@ const VMD_SCHEMA = {
     problems: {
       type: 'array',
       description: '문제점과 개선 방법 (중요한 순, 최대 5개)',
-      items: { type: 'object', additionalProperties: false, required: ['zone', 'issue', 'fix'], properties: { zone: { type: 'string', description: '사진 속 위치 (예: 입구 테이블, 2번 사진 행거)' }, issue: { type: 'string' }, fix: { type: 'string' } } },
+      items: { type: 'object', additionalProperties: false, required: ['zone', 'issue', 'fix'], properties: { zone: { type: 'string', description: '사진 속 위치 (예: 입구 테이블, 2번 사진 행거)' }, issue: { type: 'string' }, fix: { type: 'string', description: '개선 방법 (품번이 데이터에 있으면 품번으로)' } } },
     },
-    actions: { type: 'array', items: { type: 'string' }, description: '매장이 이번 주에 바로 할 일 (우선순위 순, 최대 5개, 품번이 있으면 품번으로)' },
   },
 };
 const VMD_SYSTEM = [

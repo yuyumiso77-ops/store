@@ -920,7 +920,7 @@ function vmdCard(s) {
     };
     if (!VMD.aiEnabled && !a) { aiBox.replaceChildren(el('p', { class: 'hint', style: 'margin:0' }, 'AI 진단을 쓰려면 Railway Variables에 ANTHROPIC_API_KEY를 추가해 주세요.')); return; }
     if (!a) { aiBox.replaceChildren(el('div', { class: 'vai-top' }, el('span', { class: 'hint' }, '사진과 판매 데이터를 함께 보고 진열 개선점을 정리해요.'), btn)); return; }
-    // 요약 한 줄 + 할 일만 먼저, 문제점·개선 방법은 '자세히'를 눌러 펼침
+    // 점수·요약만 먼저, 문제점·개선 방법은 '자세히'를 눌러 펼침
     const more = el('details', { class: 'vmore-ai' }, el('summary', {}, `문제점·개선 방법 ${a.problems.length}개 자세히`),
       a.problems.length ? el('ol', { class: 'vprob' }, a.problems.map((x) => el('li', {}, el('b', {}, x.zone), ' — ', x.issue, el('div', { class: 'vfix' }, '→ ', x.fix)))) : null,
       a.strengths.length ? el('p', { class: 'hint', style: 'margin:6px 0 0' }, '👍 ' + a.strengths.join(' · ')) : null,
@@ -928,7 +928,6 @@ function vmdCard(s) {
     aiBox.replaceChildren(
       el('div', { class: 'vai-top' }, el('span', { class: 'vscore s' + a.score }, '★'.repeat(a.score) + '☆'.repeat(5 - a.score)), a.stale ? el('span', { class: 'tag gap' }, '사진 바뀜') : null, btn),
       el('p', { class: 'vhead' }, a.headline),
-      a.actions.length ? el('div', { class: 'vact' }, el('b', {}, '✅ 이번 주 할 일'), el('ol', {}, a.actions.slice(0, 3).map((x) => el('li', {}, x)))) : null,
       more);
   };
   drawAi();
