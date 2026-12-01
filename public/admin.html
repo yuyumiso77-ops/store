@@ -16,27 +16,9 @@
     <button type="button" data-tab="analysis">고객 반응 분석</button>
     <button type="button" data-tab="display">진열 현황</button>
     <button type="button" data-tab="gift">사은품 니즈</button>
-    <button type="button" data-tab="vmd">📷 매장 디스플레이</button>
     <button type="button" data-tab="stores">매장 참여 현황</button>
   </div>
 
-  <div id="tabVmd" hidden>
-    <div class="product-head">
-      <div>
-        <h1>매장 디스플레이</h1>
-        <p class="sub">매장이 올린 디스플레이 사진을 매장별로 모아 보고, 판매 데이터와 함께 AI로 진열 개선점을 정리해요.</p>
-      </div>
-      <div class="actions"><a class="btn" href="/?mode=photo" target="_blank">📷 매장 사진 올리기 화면</a></div>
-    </div>
-    <div class="card"><div class="stats" id="vStats"></div></div>
-    <div class="chips bold-chips" id="vMgr" style="margin-bottom:8px"></div>
-    <div class="row" style="align-items:center;margin-bottom:12px">
-      <div class="chips" id="vFilter" style="flex:1 1 auto"></div>
-      <label class="hint">정렬 <select id="vSort"><option value="recent">최근 올린 순</option><option value="tier">평당 매출 높은 순</option><option value="score">AI 점수 낮은 순</option><option value="name">매장명 순</option></select></label>
-    </div>
-    <div id="vStores" class="vstores"></div>
-    <div id="vMissing"></div>
-  </div>
   <div class="vlb" id="vLb" hidden><div class="vlb-in"><img id="vLbImg" alt=""><div class="vlb-bar"><span id="vLbCap"></span><span class="vlb-btns"><button type="button" class="btn" id="vLbPrev">‹ 이전</button><button type="button" class="btn" id="vLbNext">다음 ›</button><button type="button" class="btn danger" id="vLbDel">🗑 삭제</button><button type="button" class="btn" id="vLbClose">닫기</button></span></div></div></div>
 
   <div id="tabGift" hidden>
@@ -92,7 +74,22 @@
       <button type="button" data-v="optimal">🧮 적정 진열·재고</button>
       <button type="button" data-v="analysis">📈 분석</button>
       <button type="button" data-v="list">📋 SKU 목록</button>
+      <button type="button" data-v="vmd">📷 디스플레이 사진</button>
     </div>
+    <div id="dVmd" hidden>
+    <div class="product-head" style="margin-bottom:8px">
+      <p class="hint" style="margin:0">매장이 올린 디스플레이 사진을 매장별로 모아 보고, 판매 데이터와 함께 AI로 진열 개선점을 정리해요.</p>
+      <div class="actions"><a class="btn" href="/?mode=photo" target="_blank">📷 매장 사진 올리기 화면</a></div>
+    </div>
+    <div class="card"><div class="stats" id="vStats"></div></div>
+    <div class="chips bold-chips" id="vMgr" style="margin-bottom:8px"></div>
+    <div class="row" style="align-items:center;margin-bottom:12px">
+      <div class="chips" id="vFilter" style="flex:1 1 auto"></div>
+      <label class="hint">정렬 <select id="vSort"><option value="recent">최근 올린 순</option><option value="tier">평당 매출 높은 순</option><option value="score">AI 점수 낮은 순</option><option value="name">매장명 순</option></select></label>
+    </div>
+    <div id="vStores" class="vstores"></div>
+    <div id="vMissing"></div>
+  </div>
     <div id="dSell"></div>
     <div id="dOpt"></div>
     <div id="dAnalysis"></div>
@@ -808,8 +805,7 @@ async function load() {
 let DREP = null, DL = '', DT = '';
 const DOPEN = new Set();
 function setTab(t) {
-  const tab = ['display', 'stores', 'gift', 'vmd'].includes(t) ? t : 'analysis';
-  $('tabVmd').hidden = tab !== 'vmd';
+  const tab = ['display', 'stores', 'gift'].includes(t) ? t : 'analysis';
   $('tabGift').hidden = tab !== 'gift';
   $('tabDisplay').hidden = tab !== 'display';
   $('tabStores').hidden = tab !== 'stores';
@@ -819,7 +815,6 @@ function setTab(t) {
   if (tab === 'display') loadDisplayTab();
   if (tab === 'stores') loadStoresTab();
   if (tab === 'gift') loadGiftTab();
-  if (tab === 'vmd') loadVmdTab();
 }
 
 // ---- 📷 매장 디스플레이 대시보드 ----
@@ -1465,11 +1460,13 @@ function optDetail(s, o) {
         el('ul', { class: 'opt-list' }, d.evalMiss.map((x) => el('li', {}, el('b', {}, x.code), ` — 매장 평가 '${{ good: '잘 팔림', normal: '보통', poor: '안 팔림' }[x.said]}' · 실제 판매 ${x.qty}개 (${{ good: '상위', normal: '중위', poor: '하위' }[x.actual]})`)))) : null));
 }
 function setDView(v) {
-  DVIEW = ['list', 'optimal', 'sell'].includes(v) ? v : 'analysis';
+  DVIEW = ['list', 'optimal', 'sell', 'vmd'].includes(v) ? v : 'analysis';
   $('dView').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === DVIEW));
   $('dAnalysis').hidden = DVIEW !== 'analysis';
   $('dOpt').hidden = DVIEW !== 'optimal';
   $('dSell').hidden = DVIEW !== 'sell';
+  $('dVmd').hidden = DVIEW !== 'vmd';
+  if (DVIEW === 'vmd') loadVmdTab();
   if (DVIEW === 'sell') loadSell();
   $('dListView').hidden = DVIEW !== 'list';
   try { localStorage.setItem('dView4', DVIEW); } catch {}
