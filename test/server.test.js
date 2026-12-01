@@ -589,21 +589,6 @@ test('명단에 없는 매장명 합치기', async () => {
   await fetch(base + `/api/admin/stores/${encodeURIComponent('현대신촌')}?confirm=${encodeURIComponent('현대신촌')}`, { method: 'DELETE', headers: admin });
 });
 
-test('조사 리포트: 관리자만, 한 번에 모든 섹션', async () => {
-  assert.strictEqual((await fetch(base + '/admin/report', { headers: staff })).status, 401);
-  assert.strictEqual((await fetch(base + '/admin/report', { headers: admin })).status, 200);
-  const r = await (await fetch(base + '/api/admin/report', { headers: admin })).json();
-  for (const k of ['overview', 'progress', 'reaction', 'display', 'sell', 'ztec', 'gift', 'ai', 'labels']) assert.ok(k in r, k);
-  assert.ok(Array.isArray(r.reaction.top) && Array.isArray(r.reaction.byType));
-  const prod = await (await fetch(base + '/api/admin/products', { method: 'POST', headers: admin, body: JSON.stringify({ name: '리포트 상세 상품', category: '용품' }) })).json();
-  await fetch(base + '/api/evaluations', { method: 'POST', headers: staff, body: JSON.stringify({ productId: prod.id, staff: '상세테스트점', reaction: 5, sales: 'good', pros: ['디자인'], sellReasons: ['기타'], prosNote: '반응 좋음' }) });
-  const d = await (await fetch(base + '/api/admin/product-report/' + prod.id, { headers: admin })).json();
-  assert.deepStrictEqual([d.product.count, d.product.avgReaction, d.product.pros[0].name, d.product.notes[0].prosNote, d.ai], [1, 5, '디자인', '반응 좋음', null]);
-  assert.strictEqual((await fetch(base + '/api/admin/product-report/nope', { headers: admin })).status, 404);
-  await fetch(base + `/api/admin/stores/${encodeURIComponent('상세테스트점')}?confirm=${encodeURIComponent('상세테스트점')}`, { method: 'DELETE', headers: admin });
-  await fetch(base + `/api/admin/products/${prod.id}`, { method: 'DELETE', headers: admin });
-});
-
 test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체크와 비교', async () => {
   assert.deepStrictEqual(await (await fetch(base + '/api/admin/stock-analysis', { headers: admin })).json(), { loaded: false });
   assert.deepStrictEqual((await (await fetch(base + '/api/admin/optimal-display', { headers: admin })).json()).ready, false);
@@ -625,8 +610,6 @@ test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체
   assert.deepStrictEqual([sr.stores, sr.skus, sr.qty, sr.amount], [1, 2, 9, 900000]);
   const sa2 = await (await fetch(base + '/api/admin/stock-analysis', { headers: admin })).json();
   assert.deepStrictEqual([sa2.useAmount, sa2.byStatus.shown.avgSales, sa2.byStatus.shown.avgAmount, sa2.lift, sa2.salesInfo.from], [true, 8, 800000, 8, '2026-07-01']);
-  const rep = await (await fetch(base + '/api/admin/report', { headers: admin })).json();
-  assert.strictEqual(rep.reaction.products.find((x) => x.code === 'STKA1').salesAmount, 800000);
   // 적정 진열·재고 + 평수 + 매장 조사 비교
   // 주별 판매가 있으면 계절 지수 계산 (STKA1: 최근에 몰림 → 수요 상승)
   await fetch(base + '/api/admin/sales/import', { method: 'POST', headers: admin, body: JSON.stringify({ from: '2026-07-01', to: '2026-11-25', fileName: 's.xlsx', stores: { CBA0017: 'FJ 롯데백화점 중동점' }, rows: [['CBA0017', 'STKA1', '', 8, 800000, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8]], ['CBA0017', 'STKB1', '', 1, 100000, [1]]] }) });
@@ -656,10 +639,9 @@ test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체
   assert.deepStrictEqual([sv.ready, sv.lastWeek, sv.seasonEndLabel, sv.skus.length, k.st, k.rem, k.rec, k.cover, k.displayRate, k.status], [true, '11/16~11/22', '2/22~2/28', 1, 25, 60, 2, 30, 50, 'slow']);
   assert.ok(sv.weeksLeft >= 13 && sv.weeksLeft <= 15 && k.leftover === 60 - 2 * sv.weeksLeft && k.action.includes('진열 부족'));
   assert.strictEqual(sv.groups.length, 1);
-  const rp = await (await fetch(base + '/api/admin/report', { headers: admin })).json();
-  const rpP = rp.reaction.products.find((x) => x.code === 'STKA1');
-  assert.deepStrictEqual([rpP.price, rpP.priceBasis], [298000, 'tag']);
-  assert.deepStrictEqual([rp.overview.sellThrough, rp.sell.totals.st, rp.sell.expand.length, rp.sell.expand[0].code, rp.reaction.products.find((x) => x.code === 'STKA1').sellThrough], [25, 25, 1, 'STKA1', 25]);
+  const smP = (await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).products.find((x) => x.code === 'STKA1');
+  assert.deepStrictEqual([smP.price, smP.priceBasis, smP.sellThrough], [298000, 'tag', 25]);
+  assert.strictEqual((await fetch(base + '/admin/report', { headers: admin })).status, 404); // 리포트 삭제됨
   await fetch(base + '/api/admin/sales', { method: 'DELETE', headers: admin });
   await fetch(base + '/api/admin/stock', { method: 'DELETE', headers: admin });
   for (const st of ['롯데중동', '롯데잠실']) await fetch(base + `/api/admin/stores/${encodeURIComponent(st)}?confirm=${encodeURIComponent(st)}`, { method: 'DELETE', headers: admin });
@@ -668,7 +650,7 @@ test('매장 재고 연결: 매장코드·품번·색상으로 맞춰 진열 체
 
 test('화면 스크립트 문법 검사 (관리자·매장·리포트·공용 JS)', () => {
   const vm = require('node:vm');
-  for (const f of ['admin.html', 'index.html', 'report.html']) {
+  for (const f of ['admin.html', 'index.html']) {
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
     [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m, i) => assert.doesNotThrow(() => new vm.Script(m[1], { filename: `${f}#${i}` }), `${f} 스크립트 ${i}`));
   }

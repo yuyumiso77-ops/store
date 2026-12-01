@@ -623,77 +623,6 @@ function displayAnalysis() {
   return { thresholds: DA, totals: rep.totals, storeCount: rep.stores.length, totalSkus: rep.totalSkus, byType, byStore, products, stockOnly: topBy('stock'), missing: topBy('none'), notReceived: topBy('notReceived') };
 }
 
-function buildReport() {
-  const sm = summary();
-  const prods = sm.products.filter((p) => p.active && p.count);
-  const psales = productSales();
-  const pick = (p) => ({ id: p.id, salesQty: psales ? (psales.get(p.id) || { qty: 0 }).qty : null, salesAmount: psales ? (psales.get(p.id) || { amount: 0 }).amount : null, code: p.code, name: p.name, line: lineOf(p), type: typeOf(p), imageUrl: p.imageUrl, count: p.count, avgReaction: p.avgReaction,
-    goodPct: p.count ? Math.round((p.sales.good / p.count) * 100) : null, poorPct: p.count ? Math.round((p.sales.poor / p.count) * 100) : null, displayRate: p.displayRate, prodQty: p.prodQty, planSold: p.prodQty ? p.salesQty : null, sellThrough: p.sellThrough, sales: p.sales, price: p.price, priceBasis: p.priceBasis,
-    pros: p.pros.slice(0, 3).map((x) => x.name), cons: p.cons.slice(0, 3).map((x) => x.name) });
-  const enough = prods.filter((p) => p.count >= 3);
-  const rank = (dir) => enough.slice().sort((a, b) => dir * (a.avgReaction - b.avgReaction) || b.count - a.count).slice(0, 10).map(pick);
-  const typeMap = new Map();
-  prods.forEach((p) => {
-    const k = `${lineOf(p)}|${typeOf(p)}`;
-    const t = typeMap.get(k) || { line: lineOf(p), type: typeOf(p), n: 0, rsum: 0, good: 0, poor: 0, products: 0 };
-    t.n += p.count; t.rsum += p.avgReaction * p.count; t.good += p.sales.good; t.poor += p.sales.poor; t.products++;
-    typeMap.set(k, t);
-  });
-  const stOf = (line, type) => { const xs = sm.products.filter((p) => p.active && p.prodQty && lineOf(p) === line && typeOf(p) === type); const pl = xs.reduce((a, p) => a + p.prodQty, 0); return pl ? Math.round((xs.reduce((a, p) => a + (p.salesQty || 0), 0) / pl) * 1000) / 10 : null; };
-  const byType = [...typeMap.values()].map((t) => ({ line: t.line, type: t.type, products: t.products, evals: t.n, avgReaction: Math.round((t.rsum / t.n) * 10) / 10, goodPct: Math.round((t.good / t.n) * 100), poorPct: Math.round((t.poor / t.n) * 100), sellThrough: stOf(t.line, t.type) }))
-    .sort((a, b) => (a.line + a.type).localeCompare(b.line + b.type));
-  const reasons = (field) => countBy(db.evaluations.filter(isDone).map((e) => e[field] || [])).slice(0, 8);
-  const da = displayAnalysis();
-  const sr = sellReview();
-  const pr = storeProgress();
-  const z = ztecSummary();
-  const g = giftSummary();
-  const ai = (k) => { const x = db.summaries[k]; if (!x) return null; const src = summarySource(k); return { ...x.result, at: x.at, stale: !!(src && src.basis !== x.basis) }; };
-  const allDone = db.evaluations.filter(isDone);
-  return {
-    at: new Date().toISOString(),
-    overview: {
-      targetStores: pr.stores.length, participated: pr.stores.filter((x) => x.status !== 'none').length, doneStores: pr.stores.filter((x) => x.status === 'done').length,
-      evaluations: allDone.length, skipped: sm.skippedEvaluations, products: sm.activeProducts, evaluatedProducts: prods.length,
-      avgReaction: allDone.length ? Math.round((allDone.reduce((a, e) => a + e.reaction, 0) / allDone.length) * 10) / 10 : null,
-      sales: { good: allDone.filter((e) => e.sales === 'good').length, normal: allDone.filter((e) => e.sales === 'normal').length, poor: allDone.filter((e) => e.sales === 'poor').length },
-      displayChecks: da.totals.checks, displayRate: da.totals.checks - da.totals.notReceived ? Math.round((da.totals.shown / (da.totals.checks - da.totals.notReceived)) * 100) : null,
-      sellThrough: sr.ready ? sr.totals.st : null, ztec: z.count, gifts: g.count,
-    },
-    progress: {
-      totalProducts: pr.totalProducts, totalSkus: pr.totalSkus,
-      byManager: [...new Set(pr.stores.map((x) => x.manager || '담당자 없음'))].map((m) => {
-        const l = pr.stores.filter((x) => (x.manager || '담당자 없음') === m);
-        return { manager: m, total: l.length, done: l.filter((x) => x.status === 'done').length, progress: l.filter((x) => x.status === 'progress').length, none: l.filter((x) => x.status === 'none').map((x) => x.name) };
-      }),
-      flagged: pr.stores.filter((x) => x.flags.length).map((x) => ({ name: x.name, flags: x.flags.map((f) => f.label) })),
-    },
-    salesInfo: db.sales ? { from: db.sales.from, to: db.sales.to } : null,
-    reaction: { top: rank(-1), bottom: rank(1), products: sm.products.filter((p) => p.active && (p.count || (psales && psales.has(p.id)))).map(pick), byType, sellReasons: reasons('sellReasons'), noBuyReasons: reasons('noBuyReasons'), pros: countBy(allDone.map((e) => e.pros || [])).slice(0, 8), cons: countBy(allDone.map((e) => e.cons || [])).slice(0, 8) },
-    display: {
-      totals: da.totals, byType: da.byType.map((t) => ({ line: t.line, type: t.type, rate: t.rate, shown: t.shown, stock: t.stock, none: t.none, notReceived: t.notReceived })),
-      notReceived: da.notReceived.slice(0, 10).map((k) => ({ code: k.code, color: k.color, n: k.notReceived })),
-    },
-    // 🎯 판매율 진단 (판매현황표 기준): 기획 대비 판매율 · 소진 전망 · 진열 액션
-    sell: sr.ready ? (() => {
-      const sk = (x) => ({ code: x.code, color: x.color, name: x.name, imageUrl: x.imageUrl, group: `${x.gender} ${x.type}`.trim(), st: x.st, rem: x.rem, rec: x.rec, cover: x.cover, leftover: x.leftover, displayRate: x.displayRate });
-      return {
-        basis: sr.basis, lastWeek: sr.lastWeek, weeksLeft: sr.weeksLeft, seasonEndLabel: sr.seasonEndLabel, totals: sr.totals, counts: sr.counts, groups: sr.groups,
-        hot: sr.skus.filter((x) => x.status === 'hot').sort((a, b) => a.cover - b.cover).map(sk),
-        // 진열 늘릴 SKU: 팔리고 있는데(정체 아님) 진열률 70% 미만 → 최근 판매 많은 순
-        expand: sr.skus.filter((x) => (x.status === 'ok' || x.status === 'slow') && x.displayRate != null && x.displayRate < 70).sort((a, b) => b.rec - a.rec).slice(0, 15).map(sk),
-        // 진열 뺄 SKU: 최근 판매 거의 없음 → 진열률 높은 순 (공간을 많이 차지)
-        cut: sr.skus.filter((x) => x.status === 'stall').sort((a, b) => (b.displayRate ?? -1) - (a.displayRate ?? -1) || b.rem - a.rem).slice(0, 15).map(sk),
-      };
-    })() : null,
-    ztec: { count: z.count, avgReaction: z.avgReaction, ease: z.ease, reactionDist: z.reactionDist },
-    gift: { count: g.count, freq: g.freq, delay: g.delay, impact: g.impact, threshold: g.threshold, items: g.items, avgReaction: g.avgReaction,
-      giftItems: g.giftItems.filter((x) => x.answered).map((x) => ({ name: x.name, photo: x.photos[0], avg: x.avg, count: x.count, na: x.na, nr: x.nr })).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1)) },
-    ai: { display: ai('display'), ztec: ai('ztec'), gift: ai('gift') },
-    labels: { giftFreq: OPTIONS.giftFreq, giftDelay: OPTIONS.giftDelay, giftImpact: OPTIONS.giftImpact, giftThreshold: OPTIONS.giftThreshold, reactions: OPTIONS.reactions },
-  };
-}
-
 // ---------- 📦 매장 재고 (ERP 매장시점재고현황) × 진열 체크 ----------
 // 재고 파일: 매장코드 × 품번 × 색상별 재고수량·판매수량 합계. SKU는 품번 + 색상명으로 맞춤
 const normColor = (c) => String(c || '').toUpperCase().replace(/\s+/g, '');
@@ -1375,22 +1304,10 @@ async function handle(req, res) {
   if (m === 'GET' && (p === '/logo.png' || p === '/favicon.png')) return serveStatic(res, p.slice(1));
 
   // 관리자
-  if (p === '/admin' || p === '/admin/report' || p.startsWith('/api/admin/')) {
+  if (p === '/admin' || p.startsWith('/api/admin/')) {
     if (!guard(req, res, 'admin')) return;
 
     if (m === 'GET' && p === '/admin') return serveStatic(res, 'admin.html');
-    if (m === 'GET' && p === '/admin/report') return serveStatic(res, 'report.html');
-    if (m === 'GET' && p === '/api/admin/report') return send(res, 200, buildReport());
-    const prp = p.match(/^\/api\/admin\/product-report\/([\w-]+)$/);
-    if (m === 'GET' && prp) {
-      const pr = summary().products.find((x) => x.id === prp[1]);
-      if (!pr) return send(res, 404, { error: '상품이 없어요.' });
-      const key = 'product:' + pr.id;
-      const saved = db.summaries[key];
-      const src = summarySource(key);
-      const ai = saved ? { ...saved.result, at: saved.at, count: saved.count, stale: !!(src && src.basis !== saved.basis) } : null;
-      return send(res, 200, { product: { ...pr, line: lineOf(pr), type: typeOf(pr), photos: photoList(db.products.find((x) => x.id === pr.id)) }, ai, aiEnabled: !!process.env.ANTHROPIC_API_KEY });
-    }
     if (m === 'GET' && p === '/api/admin/summary') return send(res, 200, summary());
 
     // ---- 조사 대상 매장 ----

@@ -10,7 +10,6 @@ body.admin .brand-title img { height: 22px; }
 body.admin .brand-title .btitle { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; }
 body.admin .brand-title .tag { background: #f3f4f6; border: 0; color: #4b5563; border-radius: 6px; padding: 3px 9px; font-size: .8rem; }
 body.admin .brand-title .report-link-wrap { margin-left: auto; }
-body.admin .brand-title .report-link { padding: 9px 16px; font-size: .92rem; }
 
 /* 밑줄 탭 */
 body.admin .modetabs#adminTabs { background: #fff; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 4px; margin: 0 0 34px; overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 5; }
