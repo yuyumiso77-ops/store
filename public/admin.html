@@ -92,7 +92,8 @@
       <p class="hint" id="vUpStatus" style="margin:8px 0 0"></p>
     </details>
     <div class="card"><div class="stats" id="vStats"></div></div>
-    <div class="chips bold-chips" id="vMgr" style="margin-bottom:8px"></div>
+    <div class="chips bold-chips" id="vCh" style="margin-bottom:8px"></div>
+    <div class="chips" id="vMgr" style="margin-bottom:8px"></div>
     <div class="row" style="align-items:center;margin-bottom:12px">
       <div class="chips" id="vFilter" style="flex:1 1 auto"></div>
       <label class="hint">정렬 <select id="vSort"><option value="recent">최근 올린 순</option><option value="tier">평당 매출 높은 순</option><option value="score">AI 점수 낮은 순</option><option value="name">매장명 순</option></select></label>
@@ -828,7 +829,9 @@ function setTab(t) {
 }
 
 // ---- 📷 매장 디스플레이 대시보드 ----
-let VMD = null, V_MGR = '', V_F = '', V_LB = null;
+let VMD = null, V_MGR = '', V_F = '', V_LB = null, V_CH = '';
+// 유통사: 매장명 앞부분으로 구분 (더현대 → 현대)
+const chainOf = (n) => (/^롯데/.test(n) ? '롯데' : /^(더)?현대/.test(n) ? '현대' : /^신세계/.test(n) ? '신세계' : '기타');
 const TIER_L = { A: '상위', B: '중위', C: '하위' };
 async function loadVmdTab() {
   if (!VMD) $('vStores').replaceChildren(el('p', { class: 'hint' }, '불러오는 중…'));
@@ -886,10 +889,15 @@ function renderVmd() {
     stat(t.photos + '장', '전체 사진'),
     stat(t.missing + '매장', '아직 안 올린 매장'),
     stat(`${t.reviewed} / ${t.withPhotos}`, '🤖 AI 진단 완료'));
-  const mgrs = [...new Set(r.stores.map((s) => s.manager).filter(Boolean))];
-  const inMgr = (s) => !V_MGR || s.manager === V_MGR;
+  const CHAINS = ['롯데', '현대', '신세계', '기타'];
+  const inCh = (s) => !V_CH || chainOf(s.name) === V_CH;
+  $('vCh').replaceChildren(...[['', '전체 유통사'], ...CHAINS.map((c) => [c, c])].map(([k, l]) =>
+    el('button', { type: 'button', class: V_CH === k ? 'on' : '', onclick: () => { V_CH = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => (!k || chainOf(s.name) === k) && s.count).length}`)));
+  const mgrs = [...new Set(r.stores.filter(inCh).map((s) => s.manager).filter(Boolean))];
+  if (V_MGR && !mgrs.includes(V_MGR)) V_MGR = '';
+  const inMgr = (s) => inCh(s) && (!V_MGR || s.manager === V_MGR);
   $('vMgr').replaceChildren(...(mgrs.length > 1 ? [['', '전체 담당자'], ...mgrs.map((m) => [m, m])].map(([k, l]) =>
-    el('button', { type: 'button', class: V_MGR === k ? 'on' : '', onclick: () => { V_MGR = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => (!k || s.manager === k) && s.count).length}`)) : []));
+    el('button', { type: 'button', class: V_MGR === k ? 'on' : '', onclick: () => { V_MGR = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => inCh(s) && (!k || s.manager === k) && s.count).length}`)) : []));
   const F = [['', '사진 있는 매장', (s) => s.count], ['recent', '최근 7일', (s) => s.recent], ['todo', '🤖 진단 필요', (s) => s.count && (!s.ai || s.ai.stale)], ['low', '⚠️ 점수 3점 이하', (s) => s.ai && s.ai.score <= 3]];
   $('vFilter').replaceChildren(...F.map(([k, l, f]) => el('button', { type: 'button', class: V_F === k ? 'on' : '', onclick: () => { V_F = k; renderVmd(); } }, `${l} ${r.stores.filter((s) => inMgr(s) && f(s)).length}`)));
   const test = F.find(([k]) => k === V_F)[2];
