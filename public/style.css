@@ -343,6 +343,16 @@ fieldset.gift:disabled { opacity: .55; }
 .warn-text { color: var(--danger); font-weight: 600; }
 .strow .qa { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; }
 .strow .qa small { color: var(--muted); }
+.strow .qa-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.strow .qa-row .linklike { margin-left: auto; }
+.strow .qa-row .answers { flex-basis: 100%; }
+/* 접는 카드 */
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '▸'; color: var(--muted); display: inline-block; width: 12px; transition: transform .15s; }
+details.fold[open] > summary::before { transform: rotate(90deg); }
+details.fold[open] > summary { margin-bottom: 12px; }
+details.fold .fold-t { font-weight: 700; font-size: 1.08rem; }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: .85rem; cursor: pointer; align-self: flex-start; }
 .answers { overflow-x: auto; margin-top: 6px; }
 .answers table { border-collapse: collapse; width: 100%; font-size: .82rem; }

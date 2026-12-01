@@ -120,9 +120,9 @@
 
   <div id="ztecBox"></div>
 
-  <div class="card">
-    <h2>상품 이미지로 등록</h2>
-    <p class="hint" style="margin-top:-6px">이미지 파일명은 <b>품번</b>(예: <code>FNJMS3202.jpg</code>) 또는 <b>PLC 번호</b>(예: <code>FJ_42993_sw.jpg</code>)로 맞춥니다. PLC 사진은 엑셀 첫 번째 컬러의 <b>_sw</b> 사진이 대표 사진이 돼요.
+  <details class="card fold" data-fold="img">
+    <summary><span class="fold-t">🖼️ 상품 등록 · 이미지</span><span class="hint">새 상품이나 사진을 올릴 때만 열어요</span></summary>
+    <p class="hint" style="margin-top:0">이미지 파일명은 <b>품번</b>(예: <code>FNJMS3202.jpg</code>) 또는 <b>PLC 번호</b>(예: <code>FJ_42993_sw.jpg</code>)로 맞춥니다. PLC 사진은 엑셀 첫 번째 컬러의 <b>_sw</b> 사진이 대표 사진이 돼요.
       처음 보는 품번은 선택한 품목으로 새로 등록되고, 이미 있는 품번은 이미지만 바뀝니다.<br>
       <b>상품 정보 CSV</b>(열: 품번, 상품명, 구분, 품목, 복종, PLC)를 이미지와 함께 넣으면 상품명·품목도 한 번에 등록됩니다.</p>
     <div class="row" style="align-items:center">
@@ -157,7 +157,7 @@
       </form>
     </details>
     <p class="error" id="addError"></p>
-  </div>
+  </details>
 
   <div class="chips bold-chips" id="lineFilter" style="margin-bottom:8px"></div>
   <div class="row" style="align-items:center;margin-bottom:12px">
@@ -198,6 +198,14 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const fmt = (v) => (v == null ? '-' : v.toFixed(1));
+// 접는 카드: 열림 상태를 기억 (기본은 닫힘)
+const keepFold = (d, key, defOpen = false) => {
+  let v = null; try { v = localStorage.getItem('fold:' + key); } catch {}
+  d.open = v == null ? defOpen : v === '1';
+  d.addEventListener('toggle', () => { try { localStorage.setItem('fold:' + key, d.open ? '1' : '0'); } catch {} });
+  return d;
+};
+const fold = (key, title, sub, body, defOpen = false) => keepFold(el('details', { class: 'card fold' }, el('summary', {}, el('span', { class: 'fold-t' }, title), sub ? el('span', { class: 'hint' }, sub) : null), ...body), key, defOpen);
 const stat = (n, l) => el('div', { class: 'stat' }, el('div', { class: 'n' }, n), el('div', { class: 'l' }, l));
 
 async function api(url, opts = {}) {
@@ -260,7 +268,7 @@ const ZEASE = { easy: '쉬웠다', normal: '보통', hard: '어려웠다' };
 function renderZtec(z) {
   const head = el('div', { class: 'product-head' }, el('h2', { style: 'margin:0' }, '⚡ Z-TEC 매장 의견'),
     z.count ? el('a', { class: 'btn', href: '/api/admin/ztec.csv' }, 'Z-TEC CSV') : '');
-  if (!z.count) return el('div', { class: 'card ztec' }, head, el('p', { class: 'hint' }, '아직 응답한 매장이 없어요. 평가 화면 위쪽 ⚡ Z-TEC 카드에서 매장마다 한 번 작성해요.'));
+  if (!z.count) return fold('ztec', '⚡ Z-TEC 매장 의견', '아직 응답 없음', [el('p', { class: 'hint' }, '평가 화면 위쪽 ⚡ Z-TEC 카드에서 매장마다 한 번 작성해요.')]);
   const pct = (v) => Math.round((v / z.count) * 100);
   const KINDS = [['all', '전체', () => true], ['good', '👍 좋았던 점', (e) => e.good], ['bad', '👎 아쉬웠던 점', (e) => e.bad], ['suggestion', '💡 제안', (e) => e.suggestion]];
   let kind = 'all';
@@ -285,14 +293,15 @@ function renderZtec(z) {
           }, '🗑')))));
   };
   draw();
-  return el('div', { class: 'card ztec' }, head,
+  return fold('ztec', '⚡ Z-TEC 매장 의견', `응답 ${z.count}매장 · 고객 반응 ${fmt(z.avgReaction)} · 설명 어려움 ${pct(z.ease.hard)}%`, [
+    el('div', { class: 'actions', style: 'justify-content:flex-end' }, el('a', { class: 'btn', href: '/api/admin/ztec.csv' }, 'Z-TEC CSV')),
     el('div', { class: 'stats', style: 'margin-top:12px' },
       stat(z.count, '응답 매장'),
       stat(fmt(z.avgReaction), 'Z-TEC 고객 반응 (5점)'),
       stat(pct(z.ease.easy) + '%', '설명하기 쉬웠다'),
       stat(pct(z.ease.hard) + '%', '설명하기 어려웠다')),
     el('div', { style: 'margin-top:12px' }, aiBlock('ztec')),
-    el('div', { style: 'margin-top:12px' }, el('div', { class: 'q' }, '매장 의견'), list));
+    el('div', { style: 'margin-top:12px' }, el('div', { class: 'q' }, '매장 의견'), list)]);
 }
 
 // ---- 매장별 평가 목록 + 한 건 삭제 ----
@@ -919,8 +928,7 @@ function renderStoresTab() {
     stat(cnt('done') + '매장', '완료 (진열·평가·Z-TEC·사은품 모두)'),
     stat(cnt('progress') + '매장', '진행 중'),
     stat(cnt('none') + '매장', '미참여'),
-    stat(r.stores.filter((x) => x.flags.length).length + '매장', '⚠️ 응답 점검 필요'),
-    stat(r.unknown.length + '건', '명단에 없는 이름으로 입력'));
+    stat(r.stores.filter((x) => x.flags.length).length + '매장', '⚠️ 응답 점검 필요')); // 명단에 없는 이름은 아래 카드에서
   const mgrs = [...new Set(r.stores.map((x) => x.manager || '담당자 없음'))];
   $('sMgr').replaceChildren(...[['', '전체 담당자'], ...mgrs.map((m) => [m, m])].map(([k, l]) => {
     const n = r.stores.filter((x) => !k || (x.manager || '담당자 없음') === k).length;
@@ -941,8 +949,9 @@ function renderStoresTab() {
     el('div', { class: 'pc num' }, el('b', {}, x.ztec ? '✓' : '–'), el('small', {}, 'Z-TEC')),
     el('div', { class: 'pc num' }, el('b', {}, x.gift ? '✓' : '–'), el('small', {}, '사은품')),
     el('div', { class: 'pc' }, el('span', { class: 'tag st-' + x.status }, STATUS_L[x.status]), el('small', {}, x.last ? new Date(x.last).toLocaleDateString('ko-KR') : '')),
-    x.flags.length ? el('div', { class: 'qa' }, x.flags.map((f) => el('div', {}, el('span', { class: 'tag gap' }, '⚠️ ' + f.label), ' ', el('small', {}, f.detail)))) : null,
-    el('div', { class: 'qa' }, x.evals || x.ztec || x.gift ? el('button', { type: 'button', class: 'linklike', onclick: (ev) => toggleAnswers(ev.target, x.name) }, '답변 보기 ▾') : null),
+    x.flags.length || x.evals || x.ztec || x.gift ? el('div', { class: 'qa qa-row' },
+      x.flags.map((f) => el('span', { class: 'tag gap', title: f.detail }, '⚠️ ' + f.label)),
+      x.evals || x.ztec || x.gift ? el('button', { type: 'button', class: 'linklike', onclick: (ev) => toggleAnswers(ev.target, x.name) }, '답변 보기 ▾') : null) : null,
   )));
   $('sUnknown').replaceChildren(...(r.unknown.length ? [el('div', { class: 'card', style: 'margin-top:16px' },
     el('h2', { style: 'margin:0 0 4px' }, '⚠️ 명단에 없는 이름으로 입력된 데이터'),
@@ -1236,8 +1245,8 @@ async function loadOptimal() {
     done: (r, b) => `✅ 판매: ${b.from}~${b.to} · ${r.stores}매장 · ${r.skus} SKU · ${r.qty.toLocaleString()}개 · ${won(r.amount)} 연결했어요.` });
   const stockUp = erpUploader({ label: o.hasStock ? '📁 새 재고 파일' : '📁 재고 엑셀 올리기', valueCols: ['재고수량', '판매수량'], url: '/api/admin/stock/import', extra: () => ({ asOf: asOf.value }),
     done: (r) => `✅ 재고: ${r.stores}매장 · ${r.skus} SKU 연결했어요.` });
-  const dataCard = el('div', { class: 'card' },
-    el('h2', { style: 'margin:0 0 4px' }, '🧮 적정 진열·재고 계산에 쓰는 자료'),
+  const allData = !!(o.salesInfo && o.hasStock && o.sizesInfo);
+  const dataCard = fold('optData', '📂 계산에 쓰는 자료', allData ? `✅ 판매 ${o.salesInfo.from}~${o.salesInfo.to} · 재고 ${(o.stockInfo && o.stockInfo.asOf) || ''} · 평수 ${o.sizesInfo.stores}매장` : '⚠️ 빠진 자료가 있어요', [
     el('p', { class: 'hint', style: 'margin:0 0 12px' }, 'ERP에서 받은 엑셀(.xlsx)을 그대로 올리면 매장코드 · 품번 + 색상명으로 진열 체크와 연결해요. 새 파일을 올리면 바뀌어요.'),
     el('div', { class: 'erp-row' }, info('판매 자료 (필수)', o.salesInfo ? `${o.salesInfo.from} ~ ${o.salesInfo.to}` + (o.salesInfo.fileName ? ` · ${o.salesInfo.fileName}` : '') : '없음 — ERP 판매 내역 엑셀', !!o.salesInfo), el('div', { class: 'actions' }, salesUp.btn)),
     salesUp.result,
@@ -1245,7 +1254,7 @@ async function loadOptimal() {
       el('div', { class: 'actions' }, el('label', { class: 'hint' }, '기준일 ', asOf), stockUp.btn)),
     stockUp.result,
     el('div', { class: 'erp-row', style: 'margin-top:8px' }, info('매장 평수', o.sizesInfo ? `${o.sizesInfo.stores}매장 · ${o.sizesInfo.fileName || ''}` : '없음 — 코드 · 매장명 · 평수 엑셀 (평당 지표에 필요)', !!o.sizesInfo), el('div', { class: 'actions' }, up.btn)),
-    up.result);
+    up.result], !allData);
   if (!o.ready) { $('dOpt').replaceChildren(dataCard, el('div', { class: 'card hint' }, '위에서 판매 자료를 먼저 올려 주세요.')); return; }
   const t = o.totals, O = o.opt;
   const method = el('details', { class: 'card' }, el('summary', { class: 'q', style: 'cursor:pointer;margin:0' }, '📐 계산 방법 보기'),
@@ -1261,7 +1270,7 @@ async function loadOptimal() {
       el('li', {}, '매장 조사 비교: 걸기 후보 = 권장인데 진열 안 됨(재고 있음) · 빼기 후보 = 진열 중인데 권장 밖 · 배분 필요 = 권장인데 재고 없음 · 평가 일치율 = 매장의 판매 반응 평가(잘 팔림/보통/안 팔림)가 실제 판매 순위(상·중·하)와 맞은 비율.')));
   const rowsBox = el('div');
   const draw = () => rowsBox.replaceChildren(el('div', { class: 'tw' }, (() => {
-    const head = ['매장', '평수', '매출', '평당 매출', '보유 SKU', '판매된 SKU', '활성률', '권장 진열 SKU', '진열 SKU (조사)', '걸기 후보', '빼기 후보', '현재 재고', '권장 재고', '재고 과부족', '평가 일치', '판정'];
+    const head = ['매장', '평수', '매출', '평당 매출', '활성률', '권장 진열 SKU', '진열 SKU (조사)', '걸기 후보', '빼기 후보', '재고 과부족', '판정']; // 보유·판매 SKU, 현재·권장 재고, 평가 일치는 마우스 올리면·상세·CSV에서
     const tb = el('table', { class: 'stock-table opt-table' }, el('tr', {}, head.map((h, i) => el('th', { class: i ? 'n' : '' }, h))));
     o.stores.forEach((s) => {
       const sv = s.survey;
@@ -1269,13 +1278,11 @@ async function loadOptimal() {
       const tr = el('tr', { class: 'opt-row' + (OPEN_OPT.has(s.name) ? ' open' : '') },
         el('td', {}, el('b', {}, s.name), el('span', { class: 'caret' }, ' ▾'), el('div', { class: 'hint', style: 'font-size:.75rem' }, s.tier ? el('span', { class: 'tier t' + s.tier }, { A: '상위', B: '중위', C: '하위' }[s.tier]) : null, ' ', s.manager)),
         el('td', { class: 'n' }, s.py ?? '-'), el('td', { class: 'n' }, won(s.amount)), el('td', { class: 'n' }, s.perPy == null ? '-' : won(s.perPy)),
-        el('td', { class: 'n' }, s.held || '-'), el('td', { class: 'n' }, s.sold), el('td', { class: 'n' }, s.active == null ? '-' : s.active + '%'),
+        el('td', { class: 'n', title: `보유 SKU ${s.held || 0} · 판매된 SKU ${s.sold}` }, s.active == null ? '-' : s.active + '%'),
         el('td', { class: 'n' }, el('b', {}, s.recSku), el('div', { class: 'hint', style: 'font-size:.72rem;white-space:nowrap' }, s.spaceMin > s.salesBased ? `공간 기준 (판매 ${s.salesBased})` : `판매 기준` + (s.spaceMin ? ` (공간 ${s.spaceMin})` : ''))),
         el('td', { class: 'n' }, sv.checked ? sv.shown : el('span', { class: 'hint' }, '미체크')),
         el('td', { class: 'n' }, sv.toHang ? el('span', { class: 'tag good' }, sv.toHang) : '-'), el('td', { class: 'n' }, sv.toRemove ? el('span', { class: 'tag gap' }, sv.toRemove) : '-'),
-        el('td', { class: 'n' }, o.hasStock ? num(s.stockQty) : '-'), el('td', { class: 'n' }, o.hasStock ? num(s.recStockQty) : '-'),
-        el('td', { class: 'n' }, o.hasStock ? el('span', { class: diff > 0 ? 'over' : diff < 0 ? 'short' : '' }, (diff > 0 ? '+' : '') + num(diff)) : '-'),
-        el('td', { class: 'n' }, sv.agreePct == null ? '-' : sv.agreePct + '%'),
+        el('td', { class: 'n', title: o.hasStock ? `현재 재고 ${num(s.stockQty)} · 권장 재고 ${num(s.recStockQty)}` : '' }, o.hasStock ? el('span', { class: diff > 0 ? 'over' : diff < 0 ? 'short' : '' }, (diff > 0 ? '+' : '') + num(diff)) : '-'),
         el('td', { class: 'n' }, s.judge ? el('span', { class: 'tag ' + JUDGE[s.judge][1] }, JUDGE[s.judge][0]) : '-'));
       const det = el('tr', { class: 'opt-detail' }, el('td', { colspan: String(head.length) }, optDetail(s, o)));
       det.hidden = !OPEN_OPT.has(s.name);
@@ -1292,11 +1299,10 @@ async function loadOptimal() {
         el('div', { class: 'actions' }, optControls(o), el('a', { class: 'btn', href: '/api/admin/optimal-display.csv' + optQs() }, 'CSV 내려받기'))),
       el('div', { class: 'stats', style: 'margin:14px 0' },
         stat(`${t.over} · ${t.ok} · ${t.room}`, '구색 과다 · 적정 · 확대 여지 (매장 수)'),
-        stat(num(t.cutSku) + '개', '줄여도 되는 SKU (보유 − 권장, 합계)'),
+        stat(num(t.cutSku) + '개', '줄여도 되는 SKU (합계)'),
         o.hasStock ? stat(`+${num(t.overStock)} / −${num(t.shortStock)}`, '과잉 재고 / 부족 재고 (수량)') : null,
-        o.hasStock && o.seasonal ? stat(num(t.offSeasonStock) + '개', '비시즌 복종 재고 (계절 지수 0.6 이하: 반팔 등) — 정리·이동 후보') : null,
-        stat(`${num(t.toHang)} · ${num(t.toRemove)}`, `걸기 후보 · 빼기 후보 (진열 체크한 ${t.checkedStores}매장)`),
-        stat(t.agreePct == null ? '-' : t.agreePct + '%', '매장 평가와 실제 판매 일치율')),
+        o.hasStock && o.seasonal ? stat(num(t.offSeasonStock) + '개', '비시즌 복종 재고 (반팔 등)') : null,
+        stat(`${num(t.toHang)} · ${num(t.toRemove)}`, `걸기 후보 · 빼기 후보 (진열 체크한 ${t.checkedStores}매장)`)),
       rowsBox),
     seasonCard(o), method);
 }
@@ -1522,7 +1528,8 @@ function renderList() {
   const noImg = LAST.filter((p) => lineMatch(p) && !p.imageUrl).length;
   const gaps = LAST.filter((p) => lineMatch(p) && p.gap).length;
   if ((FILTER === NOIMG && !noImg) || (FILTER === GAPF && !gaps)) FILTER = '';
-  const chips = ['', ...CATS.filter((c) => LAST.some((p) => lineMatch(p) && p.category === c)), ...(gaps ? [GAPF] : []), ...(noImg ? [NOIMG] : [])];
+  const cats = CATS.filter((c) => LAST.some((p) => lineMatch(p) && p.category === c));
+  const chips = ['', ...(cats.length > 1 ? cats : []), ...(gaps ? [GAPF] : []), ...(noImg ? [NOIMG] : [])]; // 품목이 하나뿐이면 품목 버튼은 숨김
   const chipLabel = (c) => (c === NOIMG ? '⚠️ 이미지 없음' : c === GAPF ? '⚠️ 반응·판매 엇갈림' : c || '전체');
   $('filter').replaceChildren(...chips.map((c) => {
     const n = LAST.filter((p) => match(p, c)).length;
@@ -1596,6 +1603,7 @@ async function init() {
   $('typeList').replaceChildren(...Object.values(TYPE_ORDER).flat().map((t) => el('option', { value: t })));
   CATS.forEach((c) => { $('category').add(new Option(c, c)); $('upCategory').add(new Option(c, c)); });
   $('search').oninput = renderList;
+  keepFold(document.querySelector('details[data-fold="img"]'), 'img');
   $('adminTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $('dSearchA').oninput = () => DREP && renderDisplayTab();
   $('dSort').onchange = () => DREP && renderDisplayTab();
