@@ -27,8 +27,8 @@ const REPORT_KINDS = Object.keys(ROUND_SPEC);
 // 지난 회차에서 볼 수 있는 화면 (GET만)
 const ROUND_READ = {
   '고객 반응': [/^\/api\/admin\/summary$/, /^\/api\/admin\/products\/[\w-]+\/evaluations$/, /^\/api\/admin\/ai-summary\/product:[\w-]+$/, /^\/api\/admin\/evaluations\.csv$/, /^\/api\/admin\/store-progress$/, /^\/api\/admin\/store-answers$/],
-  '진열': [/^\/api\/admin\/display$/, /^\/api\/admin\/vmd$/, /^\/api\/admin\/display-analysis$/, /^\/api\/admin\/stock-analysis$/, /^\/api\/admin\/sell-review$/, /^\/api\/admin\/optimal-display(\.csv)?$/, /^\/api\/admin\/display-(matrix|summary)\.csv$/, /^\/api\/admin\/ai-summary\/display$/],
-  '사은품': [/^\/api\/admin\/gifts(\.csv)?$/, /^\/api\/admin\/ai-summary\/gift$/],
+  '진열': [/^\/api\/admin\/store-(progress|answers)$/, /^\/api\/admin\/display$/, /^\/api\/admin\/vmd$/, /^\/api\/admin\/display-analysis$/, /^\/api\/admin\/stock-analysis$/, /^\/api\/admin\/sell-review$/, /^\/api\/admin\/optimal-display(\.csv)?$/, /^\/api\/admin\/display-(matrix|summary)\.csv$/, /^\/api\/admin\/ai-summary\/display$/],
+  '사은품': [/^\/api\/admin\/store-(progress|answers)$/, /^\/api\/admin\/gifts(\.csv)?$/, /^\/api\/admin\/ai-summary\/gift$/],
 };
 const REPORT_SEED = [
   { id: 'r26fw-sell', title: 'FJ 26FW 어패럴 판매 반응 조사', period: '2026.11', kind: '고객 반응', active: true, link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '상품 평가·진열 체크·디스플레이 사진 12월 2일 기준, 판매는 11월 22일까지' },
@@ -76,7 +76,7 @@ function archiveActive(kind) {
   if (cur) {
     const summaries = Object.fromEntries(Object.entries(db.summaries).filter(([k]) => spec.sum(k)));
     const a = { savedAt: new Date().toISOString(), summaries, ...Object.fromEntries(spec.keys.map((k) => [k, db[k] === undefined ? null : db[k]])) };
-    if (kind === '고객 반응') a.storeProgress = storeProgress(); // 그 회차 끝날 때의 매장 참여 현황
+    a.storeProgress = storeProgress(); // 그 회차 끝날 때의 매장 참여 현황
     saveRoundArchive(cur.id, a);
     cur.active = false; cur.closedAt = new Date().toISOString();
     Object.assign(db, spec.reset());
@@ -675,6 +675,9 @@ function fixStoreNames20261126() {
   console.log('매장명 정리:\n  ' + log.join('\n  '));
 }
 function storeProgress() {
+  // 진행 중인 조사만 '완료' 기준에 넣음 (마감한 조사는 칸만 '조사 완료'로 표시). Z-TEC은 고객 반응 조사와 함께.
+  const on = { display: !!activeRound('진열'), evals: !!activeRound('고객 반응'), gift: !!activeRound('사은품') };
+  const surveys = { ...on, ztec: on.evals };
   const active = db.products.filter((p) => p.active);
   const activeIds = new Set(active.map((p) => p.id));
   const totalSkus = active.reduce((a, p) => a + skusOf(p).length, 0);
@@ -688,7 +691,9 @@ function storeProgress() {
     const evals = ev.length, display = ds.length;
     const last = [...ev, ...ds, ...(zt ? [zt] : []), ...(gf ? [gf] : [])].reduce((m, x) => (x.updatedAt > m ? x.updatedAt : m), '');
     const names = [...new Set([...ev.map((e) => e.staff), ...ds.map((d) => d.store), ...(zt ? [zt.store] : []), ...(gf ? [gf.store] : [])])];
-    const status = !evals && !display && !zt && !gf ? 'none' : evals >= active.length && display >= totalSkus && zt && gf ? 'done' : 'progress';
+    const has = [surveys.evals && evals, surveys.display && display, surveys.ztec && zt, surveys.gift && gf].some(Boolean);
+    const all = (!surveys.evals || evals >= active.length) && (!surveys.display || display >= totalSkus) && (!surveys.ztec || zt) && (!surveys.gift || gf);
+    const status = !has ? 'none' : all ? 'done' : 'progress';
     return { ...st, evals, evalsDone: ev.filter(isDone).length, skipped: evals - ev.filter(isDone).length, display, ztec: !!zt, gift: !!gf, last, status, names, flags: qualityFlags(ev, ds) };
   });
   // 명단에 없는 이름으로 입력된 데이터
@@ -698,7 +703,8 @@ function storeProgress() {
   db.displays.forEach((d) => add(d.store, 'display'));
   db.ztec.forEach((z) => add(z.store, 'ztec'));
   db.gifts.forEach((z) => add(z.store, 'gift'));
-  return { totalProducts: active.length, totalSkus, stores: rows, unknown: [...seen.values()] };
+  const rounds = Object.fromEntries(REPORT_KINDS.map((k) => [k, (activeRound(k) || {}).title || null]));
+  return { totalProducts: active.length, totalSkus, surveys, rounds, stores: rows, unknown: [...seen.values()] };
 }
 
 // ---------- 진열 분석 (진열 체크 × 상품 평가) ----------

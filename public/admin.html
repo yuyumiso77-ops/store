@@ -45,7 +45,7 @@
         <p class="sub">조사 대상 매장별로 진열 체크·상품 평가·Z-TEC·사은품 의견을 얼마나 했는지 봅니다.</p>
       </div>
       <div class="actions">
-        <button type="button" class="btn accent" id="copyRemind">📋 미완료 매장 알림 문구 복사</button>
+        <button type="button" class="btn accent live-only" id="copyRemind">📋 미완료 매장 알림 문구 복사</button>
       </div>
     </div>
     <div class="round-nav" id="stRoundBar"></div>
@@ -931,7 +931,7 @@ const RTABS = {
   analysis: { kind: '고객 반응', p: 'an', load: () => load(), start: true },
   display: { kind: '진열', p: 'ds', load: () => loadDisplayTab(), start: true },
   gift: { kind: '사은품', p: 'gf', load: () => loadGiftTab(), start: true },
-  stores: { kind: '고객 반응', p: 'st', load: () => loadStoresTab(), start: false },
+  stores: { kind: null, p: 'st', load: () => loadStoresTab(), start: false }, // 모든 조사를 함께: 진행 중 = 지금 진행 중인 조사 전체
 };
 const RSEL = {}, ROPEN = {};
 const COUNT_LBL = { '고객 반응': (n) => `평가 ${n}건`, '진열': (n) => `${n}매장`, '사은품': (n) => `응답 ${n}매장` };
@@ -939,8 +939,9 @@ async function roundNav(tab, reloadData = true) {
   const T = RTABS[tab], $p = (x) => $(T.p + x);
   let d;
   try { d = await api('/api/admin/reports'); } catch (ex) { $p('RoundBar').replaceChildren(el('span', { class: 'error' }, ex.message)); return; }
-  const rounds = d.reports.filter((r) => r.kind === T.kind);
-  const live = rounds.find((r) => r.active);
+  const rounds = T.kind ? d.reports.filter((r) => r.kind === T.kind) : d.reports;
+  const actives = d.reports.filter((r) => r.active);
+  const live = T.kind ? rounds.find((r) => r.active) : actives.length ? { id: '', synthetic: true, active: true, title: '지금 진행 중인 조사', kinds: d.kinds, actives } : null;
   if (RSEL[tab] && !rounds.some((r) => r.id === RSEL[tab] && !r.active)) RSEL[tab] = '';
   const cur = RSEL[tab] ? rounds.find((r) => r.id === RSEL[tab]) : live;
   const open = !!ROPEN[tab] && !!cur;
@@ -960,8 +961,8 @@ async function roundNav(tab, reloadData = true) {
     ? `지금 진행 중인 "${live.title}" 회차(${COUNT_LBL[T.kind](live.count)})는 그대로 보관되고, ${T.kind === '고객 반응' ? '매장 상품 평가' : T.kind === '진열' ? '진열 체크·디스플레이 사진' : '사은품 의견'}는 새 회차에서 처음부터 받아요. 다른 탭 자료와 상품 목록·사진은 그대로예요. 지난 회차는 위 메뉴에서 언제든 다시 볼 수 있어요.`
     : '새 회차를 진행 중으로 만들어요.' });
   const chip = (r) => el('button', { type: 'button', class: open && r === cur ? 'on' : '', onclick: () => pick(r.active ? '' : r.id), title: open && r === cur ? '눌러서 접기' : '눌러서 펼치기' },
-    r.active ? el('span', { class: 'live-dot' }) : el('span', { class: 'done-mark' }, '✓'), `${r.period ? r.period + ' · ' : ''}${r.title}`,
-    el('span', { class: 'round-n' }, r.active ? `진행 중 · ${COUNT_LBL[T.kind](r.count)}` : `${r.closedAt ? String(r.closedAt).slice(0, 10).replace(/-/g, '.') + ' 완료 · ' : '완료 · '}${COUNT_LBL[T.kind](r.count)}`),
+    r.active ? el('span', { class: 'live-dot' }) : el('span', { class: 'done-mark' }, '✓'), `${!T.kind && !r.synthetic ? '[' + r.kind + '] ' : ''}${r.period ? r.period + ' · ' : ''}${r.title}`,
+    el('span', { class: 'round-n' }, r.synthetic ? r.actives.map((x) => x.kind).join('·') : r.active ? `진행 중 · ${COUNT_LBL[r.kind](r.count)}` : `${r.closedAt ? String(r.closedAt).slice(0, 10).replace(/-/g, '.') + ' 완료 · ' : '완료 · '}${COUNT_LBL[r.kind](r.count)}`),
     el('span', { class: 'round-caret' }, open && r === cur ? '▴' : '▾'));
   const done = rounds.filter((r) => !r.active);
   const grp = (label, cls, kids) => el('div', { class: 'round-grp ' + cls }, el('span', { class: 'round-lbl' }, label), el('div', { class: 'chips bold-chips' }, ...kids));
@@ -979,8 +980,11 @@ async function roundNav(tab, reloadData = true) {
   if (!open) { $p('RoundCard').replaceChildren(); return; }
   const reload = () => roundNav(tab, false);
   $p('RoundCard').replaceChildren(...[
-    RSEL[tab] ? el('div', { class: 'round-past-banner' }, el('span', {}, `🗂️ 지난 조사 회차 "${cur.title}"를 보고 있어요. ${tab === 'analysis' ? '분석 보기와 잘못된 평가 삭제만' : tab === 'stores' ? '그 회차가 끝날 때의 참여 현황을 보기만' : '보기만'} 할 수 있어요.`), live ? el('button', { type: 'button', class: 'btn', onclick: () => pick('') }, '진행 중 회차로') : null) : null,
-    repCard(cur, { reload, extra: !T.start ? [] : cur.active
+    RSEL[tab] ? el('div', { class: 'round-past-banner' }, el('span', {}, `🗂️ 지난 조사 회차 ${T.kind ? '' : '[' + cur.kind + '] '}"${cur.title}"를 보고 있어요. ${tab === 'analysis' ? '분석 보기와 잘못된 평가 삭제만' : tab === 'stores' ? '그 회차가 끝날 때의 참여 현황을 보기만' : '보기만'} 할 수 있어요.`), live ? el('button', { type: 'button', class: 'btn', onclick: () => pick('') }, '진행 중 회차로') : null) : null,
+    cur.synthetic ? el('div', { class: 'card rep-card rep-live' }, el('h2', { class: 'rep-title', style: 'margin-bottom:6px' }, '지금 진행 중인 조사'),
+      el('p', { class: 'hint', style: 'margin:0 0 8px' }, '진행 중인 조사만 매장 "완료" 기준과 미완료 알림 문구에 들어가요. 조사 완료한 칸은 "조사 완료"로만 표시돼요.'),
+      ...cur.kinds.map((k) => { const a = cur.actives.find((x) => x.kind === k); return el('div', { class: 'file-row' }, el('span', { class: 'tag' + (a ? ' st-progress' : '') }, k + (k === '고객 반응' ? ' (+Z-TEC)' : '')), el('span', { class: a ? '' : 'hint' }, a ? `${a.period ? a.period + ' · ' : ''}${a.title} — 진행 중 · ${COUNT_LBL[k](a.count)}` : '조사 완료 — 새 조사를 시작하면 다시 집계돼요')); }))
+    : repCard(cur, { reload, extra: !T.start ? [] : cur.active
       ? [el('button', { type: 'button', class: 'btn accent', onclick: async () => {
           const typed = prompt(`"${cur.title}" 조사를 완료할까요?\n지금까지 받은 ${COUNT_LBL[T.kind](cur.count)}은 완료 칸에 그대로 보관되고, 매장에서는 새 조사를 시작할 때까지 ${T.kind === '고객 반응' ? '상품 평가' : T.kind === '진열' ? '진열 체크·사진 올리기' : '사은품 의견'}를 입력할 수 없어요. (완료 칸에서 '다시 진행'으로 되돌릴 수 있어요)\n\n계속하려면 "조사 완료"를 그대로 입력하세요.`);
           if (typed === null) return;
@@ -1254,8 +1258,12 @@ async function loadStoresTab() {
   SP = await api('/api/admin/store-progress');
   renderStoresTab();
 }
+const SURVEY_L = { display: '진열', evals: '평가', ztec: 'Z-TEC', gift: '사은품' };
 function renderStoresTab() {
   const r = SP;
+  const on = r.surveys || { display: true, evals: true, ztec: true, gift: true }; // 진행 중인 조사만 완료 기준
+  const onList = Object.keys(SURVEY_L).filter((k) => on[k]);
+  const offCell = (label) => el('div', { class: 'pc off' }, el('b', {}, '조사 완료'), el('small', {}, label));
   $('sListInfo').textContent = r.stores.length ? `(현재 ${r.stores.length}매장 등록)` : '(아직 명단이 없어요)';
   if (!r.stores.length) {
     $('sStats').replaceChildren(el('p', { class: 'hint' }, '아직 조사 대상 매장 명단이 없어요. 맨 아래 "매장 명단 올리기"에서 CSV를 올려 주세요.'));
@@ -1265,7 +1273,7 @@ function renderStoresTab() {
   const cnt = (st) => r.stores.filter((x) => x.status === st).length;
   $('sStats').replaceChildren(
     stat(r.stores.length + '매장', '조사 대상 매장'),
-    stat(cnt('done') + '매장', '완료 (진열·평가·Z-TEC·사은품 모두)'),
+    stat(cnt('done') + '매장', onList.length ? `완료 (${onList.map((k) => SURVEY_L[k]).join('·')} 모두)` : '완료 (진행 중인 조사 없음)'),
     stat(cnt('progress') + '매장', '진행 중'),
     stat(cnt('none') + '매장', '미참여'),
     stat(r.stores.filter((x) => x.flags.length).length + '매장', '⚠️ 응답 점검 필요')); // 명단에 없는 이름은 아래 카드에서
@@ -1279,15 +1287,15 @@ function renderStoresTab() {
     el('button', { type: 'button', class: SSTATUS === k ? 'on' : '', onclick: () => { SSTATUS = k; renderStoresTab(); } }, `${l} ${base.filter((x) => stMatch(x, k)).length}`)));
   const order = { none: 0, progress: 1, done: 2 };
   function stMatch(x, k) { return !k || (k === 'flag' ? x.flags.length > 0 : x.status === k); }
-  const prog = (x) => (r.totalSkus ? x.display / r.totalSkus : 0) + (r.totalProducts ? x.evals / r.totalProducts : 0);
+  const prog = (x) => (on.display && r.totalSkus ? x.display / r.totalSkus : 0) + (on.evals && r.totalProducts ? x.evals / r.totalProducts : 0);
   const list = base.filter((x) => stMatch(x, SSTATUS)).sort((a, b) => order[a.status] - order[b.status] || prog(a) - prog(b) || a.name.localeCompare(b.name));
   const bar = (v, total) => el('div', { class: 'sbar' }, el('span', { class: 'g', style: `width:${total ? Math.min(100, (v / total) * 100) : 0}%` }));
   $('sRows').replaceChildren(...list.map((x) => el('div', { class: 'strow' },
     el('div', { class: 'pc name' }, el('b', {}, x.name), el('small', {}, [x.code, x.channel, x.manager].filter(Boolean).join(' · '))),
-    el('div', { class: 'pc' }, bar(x.display, r.totalSkus), el('small', {}, `진열 체크 ${x.display}/${r.totalSkus}`)),
-    el('div', { class: 'pc' }, bar(x.evals, r.totalProducts), el('small', {}, `상품 평가 ${x.evals}/${r.totalProducts}` + (x.skipped ? ` (제외 ${x.skipped})` : ''))),
-    el('div', { class: 'pc num' }, el('b', {}, x.ztec ? '✓' : '–'), el('small', {}, 'Z-TEC')),
-    el('div', { class: 'pc num' }, el('b', {}, x.gift ? '✓' : '–'), el('small', {}, '사은품')),
+    on.display ? el('div', { class: 'pc' }, bar(x.display, r.totalSkus), el('small', {}, `진열 체크 ${x.display}/${r.totalSkus}`)) : offCell('진열 체크'),
+    on.evals ? el('div', { class: 'pc' }, bar(x.evals, r.totalProducts), el('small', {}, `상품 평가 ${x.evals}/${r.totalProducts}` + (x.skipped ? ` (제외 ${x.skipped})` : ''))) : offCell('상품 평가'),
+    on.ztec ? el('div', { class: 'pc num' }, el('b', {}, x.ztec ? '✓' : '–'), el('small', {}, 'Z-TEC')) : offCell('Z-TEC'),
+    on.gift ? el('div', { class: 'pc num' }, el('b', {}, x.gift ? '✓' : '–'), el('small', {}, '사은품')) : offCell('사은품'),
     el('div', { class: 'pc' }, el('span', { class: 'tag st-' + x.status }, STATUS_L[x.status]), el('small', {}, x.last ? new Date(x.last).toLocaleDateString('ko-KR') : '')),
     x.flags.length || x.evals || x.ztec || x.gift ? el('div', { class: 'qa qa-row' },
       x.flags.map((f) => el('span', { class: 'tag gap', title: f.detail }, '⚠️ ' + f.label)),
@@ -1347,14 +1355,18 @@ async function toggleAnswers(btn, name) {
 }
 function remindText() {
   const r = SP;
+  const on = r.surveys || { display: true, evals: true, ztec: true, gift: true };
+  if (!Object.values(on).some(Boolean)) return '';
   const by = {};
   r.stores.filter((x) => x.status !== 'done').forEach((x) => {
     const m = x.manager || '담당자 없음';
-    (by[m] = by[m] || []).push(`${x.name}${x.status === 'none' ? '(미참여)' : `(진열 ${x.display}/${r.totalSkus}·평가 ${x.evals}/${r.totalProducts}${x.ztec ? '' : '·Z-TEC 미작성'}${x.gift ? '' : '·사은품 미작성'})`}`);
+    const parts = [on.display && `진열 ${x.display}/${r.totalSkus}`, on.evals && `평가 ${x.evals}/${r.totalProducts}`, on.ztec && !x.ztec && 'Z-TEC 미작성', on.gift && !x.gift && '사은품 미작성'].filter(Boolean);
+    (by[m] = by[m] || []).push(`${x.name}${x.status === 'none' ? '(미참여)' : `(${parts.join('·')})`}`);
   });
-  return ['[FJ 진열·반응 체크 미완료 매장]', ...Object.entries(by).map(([m, l]) => `\n▶ ${m} 담당 (${l.length}매장)\n` + l.join('\n')),
+  const links = [on.display && `진열 체크: ${location.origin}/?mode=display`, on.evals && `상품 평가·Z-TEC: ${location.origin}/`, on.gift && `사은품: ${location.origin}/?mode=gift`].filter(Boolean);
+  return [`[FJ ${['display', 'evals', 'gift'].filter((k) => on[k]).map((k) => SURVEY_L[k]).join('·')} 미완료 매장]`, ...Object.entries(by).map(([m, l]) => `\n▶ ${m} 담당 (${l.length}매장)\n` + l.join('\n')),
     ...(r.stores.some((x) => x.flags.length) ? ['\n▶ 응답 다시 확인 부탁 매장\n' + r.stores.filter((x) => x.flags.length).map((x) => `${x.name}: ${x.flags.map((f) => f.label).join(', ')}`).join('\n')] : []),
-    '\n링크: ' + location.origin + '/?mode=display'].join('\n');
+    '\n' + links.join('\n')].join('\n');
 }
 async function loadDisplayTab() {
   $('dRows').replaceChildren(el('p', { class: 'hint' }, '불러오는 중…'));
@@ -1953,6 +1965,7 @@ async function init() {
   $('copyRemind').onclick = async () => {
     if (!SP || !SP.stores.length) return alert('먼저 매장 명단을 올려 주세요.');
     const text = remindText();
+    if (!text) return alert('지금 진행 중인 조사가 없어요.');
     try { await navigator.clipboard.writeText(text); alert('복사했어요. 카톡에 붙여넣기 하세요.'); }
     catch { prompt('아래 내용을 복사하세요', text); }
   };

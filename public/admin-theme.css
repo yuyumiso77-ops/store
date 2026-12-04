@@ -187,3 +187,4 @@ body.admin .round-hint { margin: 4px 0 16px; }
   body.admin .round-past-banner { background: #1c2a4a; color: #c9d8ff; }
 }
 body.admin .round-grp .on .done-mark { color: inherit; }
+body.admin .strow .pc.off b { color: var(--muted, #888); font-size: 13px; font-weight: 600; }

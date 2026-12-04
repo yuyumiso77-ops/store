@@ -866,3 +866,22 @@ test('조사 완료: 새 조사 없이 마감 → 매장 입력 막힘 → 다�
   assert.strictEqual((await (await fetch(base + '/api/admin/gifts', { headers: admin })).json()).count, before);
   assert.ok((await reps()).find((r) => r.id === g.id).active);
 });
+
+test('매장 참여 현황: 마감한 조사는 완료 기준에서 빠지고, 지난 회차는 끝날 때 모습', async () => {
+  const sp = async (q = '') => (await fetch(base + '/api/admin/store-progress' + q, { headers: admin })).json();
+  const reps = async () => (await (await fetch(base + '/api/admin/reports', { headers: admin })).json()).reports;
+  let r = await sp();
+  assert.deepStrictEqual(r.surveys, { display: true, evals: true, gift: true, ztec: true });
+  const ev = (await reps()).find((x) => x.kind === '고객 반응' && x.active);
+  assert.strictEqual((await fetch(base + '/api/admin/rounds/close', { method: 'POST', headers: admin, body: JSON.stringify({ kind: '고객 반응', confirm: '조사 완료' }) })).status, 200);
+  r = await sp();
+  assert.strictEqual(r.surveys.evals, false);
+  assert.strictEqual(r.surveys.ztec, false);
+  assert.strictEqual(r.rounds['고객 반응'], null);
+  const snap = await sp('?round=' + ev.id);
+  assert.strictEqual(snap.surveys.evals, true); // 끝날 때는 진행 중이었음
+  assert.strictEqual(snap.round.id, ev.id);
+  assert.strictEqual((await fetch(base + '/api/evaluations', { method: 'POST', headers: staff, body: '{}' })).status, 409);
+  assert.strictEqual((await fetch(base + '/api/admin/rounds/reopen', { method: 'POST', headers: admin, body: JSON.stringify({ id: ev.id }) })).status, 200);
+  assert.strictEqual((await sp()).surveys.evals, true);
+});
