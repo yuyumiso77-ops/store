@@ -782,21 +782,38 @@ test('리포트 파일: 관리자만 올리고 받고 삭제', async () => {
   assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404);
 });
 
-test('리포트 회차: 기본 2개, 추가·수정·파일 연결·삭제', async () => {
+test('조사 회차: 새 조사 시작 → 지난 회차 보관·보기·평가 삭제, 진행 회차는 비어서 시작', async () => {
   const get = async () => (await fetch(base + '/api/admin/reports', { headers: admin })).json();
   let d = await get();
-  assert.ok(d.reports.some((r) => r.kind === '판매 반응') && d.reports.some((r) => r.kind === '사은품'));
+  const first = d.reports.find((r) => r.kind === '고객 반응' && r.active);
+  assert.ok(first && d.reports.some((r) => r.kind === '사은품'));
   assert.strictEqual((await fetch(base + '/api/admin/reports', { headers: staff })).status, 401);
-  assert.strictEqual((await fetch(base + '/api/admin/reports', { method: 'POST', headers: admin, body: JSON.stringify({ title: 'x', link: 'javascript:alert(1)' }) })).status, 400);
-  const r = await (await fetch(base + '/api/admin/reports', { method: 'POST', headers: admin, body: JSON.stringify({ title: 'FJ 27SS 판매 반응 조사', period: '2027.05', kind: '판매 반응', link: 'https://claude.ai/artifact/abc' }) })).json();
+  // 평가 하나 넣고
+  const pid = (await (await fetch(base + '/api/admin/products', { method: 'POST', headers: admin, body: JSON.stringify({ name: '회차 테스트 상품', category: '어패럴' }) })).json()).id;
+  const ev = await fetch(base + '/api/evaluations', { method: 'POST', headers: staff, body: JSON.stringify({ productId: pid, staff: '회차테스트점', reaction: 4, display: 'shown', sales: 'normal', prosNote: '좋음', noBuyReasons: ['기타'] }) });
+  assert.ok(ev.status < 300, 'eval ' + ev.status);
+  const before = (await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).totalEvaluations;
+  assert.ok(before >= 1);
+  assert.strictEqual((await fetch(base + '/api/admin/rounds/start', { method: 'POST', headers: admin, body: JSON.stringify({ title: '27SS 고객 반응 조사', period: '2027.05' }) })).status, 400); // 확인 문구 필요
+  const nr = await (await fetch(base + '/api/admin/rounds/start', { method: 'POST', headers: admin, body: JSON.stringify({ title: '27SS 고객 반응 조사', period: '2027.05', confirm: '새 조사 시작' }) })).json();
   d = await get();
-  assert.strictEqual(d.reports[0].id, r.id); // 최신 회차가 위
-  await fetch(base + '/api/admin/reports/' + r.id, { method: 'PUT', headers: admin, body: JSON.stringify({ title: 'FJ 27SS 판매 반응 조사 1차', period: '2027.05', kind: '판매 반응' }) });
-  const f = await (await fetch(base + `/api/admin/files?name=a.pdf&report=${r.id}`, { method: 'POST', headers: { ...admin, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('%PDF-1.4') })).json();
-  d = await get();
-  const got = d.reports.find((x) => x.id === r.id);
-  assert.strictEqual(got.title, 'FJ 27SS 판매 반응 조사 1차');
-  assert.deepStrictEqual(got.files.map((x) => x.id), [f.id]);
-  assert.strictEqual((await fetch(base + '/api/admin/reports/' + r.id, { method: 'DELETE', headers: admin })).status, 200);
-  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404); // 회차 파일도 함께 삭제
+  assert.strictEqual(d.reports.find((r) => r.active && r.kind === '고객 반응').id, nr.id);
+  assert.strictEqual(d.reports[0].id, nr.id); // 진행 중 회차가 맨 위
+  assert.strictEqual((await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).totalEvaluations, 0); // 새 회차는 비어서 시작
+  const old = await (await fetch(base + '/api/admin/summary?round=' + first.id, { headers: admin })).json();
+  assert.strictEqual(old.totalEvaluations, before); // 지난 회차는 그대로 보관
+  assert.ok(old.round.archived);
+  const list = await (await fetch(base + `/api/admin/products/${pid}/evaluations?round=${first.id}`, { headers: admin })).json();
+  const mine = list.find((e) => e.staff === '회차테스트점');
+  assert.ok(mine);
+  assert.strictEqual((await fetch(base + `/api/admin/products/${pid}?round=${first.id}`, { method: 'PATCH', headers: admin, body: '{}' })).status, 400); // 지난 회차는 보기 전용
+  assert.strictEqual((await fetch(base + `/api/admin/evaluations/${mine.id}?round=${first.id}`, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await (await fetch(base + '/api/admin/summary?round=' + first.id, { headers: admin })).json()).totalEvaluations, before - 1);
+  assert.strictEqual((await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).totalEvaluations, 0); // 라이브는 그대로
+  // 진행 중 회차는 삭제 불가, 지난 회차는 삭제 가능(보관본·파일 함께)
+  assert.strictEqual((await fetch(base + '/api/admin/reports/' + nr.id, { method: 'DELETE', headers: admin })).status, 400);
+  const f = await (await fetch(base + `/api/admin/files?name=a.pdf&report=${first.id}`, { method: 'POST', headers: { ...admin, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('%PDF-1.4') })).json();
+  assert.strictEqual((await fetch(base + '/api/admin/reports/' + first.id, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404);
+  assert.strictEqual((await fetch(base + '/api/admin/summary?round=' + first.id, { headers: admin })).status, 404);
 });

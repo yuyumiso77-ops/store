@@ -17,7 +17,6 @@
     <button type="button" data-tab="display">진열 현황</button>
     <button type="button" data-tab="gift">사은품 니즈</button>
     <button type="button" data-tab="stores">매장 참여 현황</button>
-    <button type="button" data-tab="reports">📊 리포트</button>
   </div>
 
   <div class="vlb" id="vLb" hidden><div class="vlb-in"><img id="vLbImg" alt=""><div class="vlb-bar"><span id="vLbCap"></span><span class="vlb-btns"><button type="button" class="btn" id="vLbPrev">‹ 이전</button><button type="button" class="btn" id="vLbNext">다음 ›</button><button type="button" class="btn danger" id="vLbDel">🗑 삭제</button><button type="button" class="btn" id="vLbClose">닫기</button></span></div></div></div>
@@ -28,22 +27,11 @@
         <h1>사은품 니즈 조사</h1>
         <p class="sub">2026년 한 해 동안 매장에서 느낀 구매 사은품 반응과 바람이에요. 매장당 한 번 작성해요. (매장 링크: <code>/?mode=gift</code>)</p>
       </div>
-      <div class="actions"><a class="btn accent" href="https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr" target="_blank" rel="noopener" title="유관부서 공유용 2026 사은품 니즈 조사 리포트 (claude.ai)">📊 리포트 대시보드</a><a class="btn" href="/api/admin/gifts.csv">사은품 CSV</a></div>
+      <div class="actions"><button type="button" class="btn" id="giftRepNew">+ 리포트 추가</button><a class="btn" href="/api/admin/gifts.csv">사은품 CSV</a></div>
     </div>
+    <div id="giftRepForm"></div>
+    <div id="giftReports"></div>
     <div id="giftBody"><p class="hint">불러오는 중…</p></div>
-  </div>
-
-  <div id="tabReports" hidden>
-    <div class="product-head">
-      <div>
-        <h1>📊 리포트</h1>
-        <p class="sub">조사 회차마다 대시보드 링크와 PPT·PDF·Word·엑셀 파일을 모아 둡니다. 최신 회차가 위에 와요. 파일은 관리자 비밀번호로만 받을 수 있어요.</p>
-      </div>
-      <div class="actions"><button type="button" class="btn accent" id="repNew">+ 새 조사 회차</button></div>
-    </div>
-    <div id="repForm"></div>
-    <div class="chips bold-chips" id="repKinds" style="margin:0 0 12px"></div>
-    <div id="repList"></div>
   </div>
 
   <div id="tabStores" hidden>
@@ -148,11 +136,17 @@
       <p class="sub">매장별로 평가한 고객 반응, 판매 반응, 장단점, 개선 의견을 모아 봅니다.</p>
     </div>
     <div class="actions">
-      <a class="btn accent" href="https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd" target="_blank" rel="noopener" title="유관부서 공유용 26FW 매장 진열·고객 반응 리포트 (claude.ai)">📊 리포트 대시보드</a>
       <a class="btn" href="/" target="_blank">평가 화면 열기</a>
-      <a class="btn" href="/api/admin/evaluations.csv">CSV 내려받기</a>
+      <a class="btn" id="evalCsv" href="/api/admin/evaluations.csv">CSV 내려받기</a>
     </div>
   </div>
+
+  <div class="round-nav">
+    <span class="round-lbl">조사 회차</span>
+    <div class="chips bold-chips" id="roundBar"></div>
+  </div>
+  <div id="roundForm"></div>
+  <div id="roundCard"></div>
 
   <div class="card">
     <div class="stats" id="stats"></div>
@@ -161,9 +155,9 @@
 
   <div id="prodBox"></div>
 
-  <div id="ztecBox"></div>
+  <div id="ztecBox" class="live-only"></div>
 
-  <details class="card fold" data-fold="img">
+  <details class="card fold live-only" data-fold="img">
     <summary><span class="fold-t">🖼️ 상품 등록 · 이미지</span><span class="hint">새 상품이나 사진을 올릴 때만 열어요</span></summary>
     <p class="hint" style="margin-top:0">이미지 파일명은 <b>품번</b>(예: <code>FNJMS3202.jpg</code>) 또는 <b>PLC 번호</b>(예: <code>FJ_42993_sw.jpg</code>)로 맞춥니다. PLC 사진은 엑셀 첫 번째 컬러의 <b>_sw</b> 사진이 대표 사진이 돼요.
       처음 보는 품번은 선택한 품목으로 새로 등록되고, 이미 있는 품번은 이미지만 바뀝니다.<br>
@@ -251,8 +245,12 @@ const keepFold = (d, key, defOpen = false) => {
 const fold = (key, title, sub, body, defOpen = false) => keepFold(el('details', { class: 'card fold' }, el('summary', {}, el('span', { class: 'fold-t' }, title), sub ? el('span', { class: 'hint' }, sub) : null), ...body), key, defOpen);
 const stat = (n, l) => el('div', { class: 'stat' }, el('div', { class: 'n' }, n), el('div', { class: 'l' }, l));
 
+// 지난 조사 회차를 보는 중이면 분석 조회·평가 삭제 요청에 ?round= 를 붙여요 (서버가 보관본으로 처리)
+let ROUND = '';
+const ROUND_API = /^\/api\/admin\/(summary|evaluations|ai-summary|products\/[\w-]+\/evaluations)/;
+const roundUrl = (u) => (ROUND && ROUND_API.test(u) ? u + (u.includes('?') ? '&' : '?') + 'round=' + encodeURIComponent(ROUND) : u);
 async function api(url, opts = {}) {
-  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const res = await fetch(roundUrl(url), { headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || '요청 실패');
   return data;
@@ -501,7 +499,7 @@ function renderProduct(p) {
         el('h2', { style: 'margin:0 0 4px' }, p.name),
         el('div', {}, p.code ? el('span', { class: 'tag' }, p.code) : '', ' ', p.line ? el('span', { class: 'tag' }, p.line) : '', ' ', el('span', { class: 'tag' }, p.category), ' ', p.type ? el('span', { class: 'tag' }, p.type) : el('span', { class: 'tag warn' }, '복종 미지정'), ' ', p.gap ? el('span', { class: 'tag gap' }, GAP[p.gap]) : '', ' ',
           p.plcs && p.plcs.length ? el('div', { class: 'hint plcs' }, 'PLC ' + p.plcs.map((q) => `${q.plc}${q.color ? ' ' + q.color : ''}`).join(' · ')) : '', p.active ? '' : el('span', { class: 'tag' }, '중지됨')))),
-    el('div', { class: 'actions' }, editBtn, imgBtn, imgDel, toggle, del, fileIn));
+    el('div', { class: 'actions live-only' }, editBtn, imgBtn, imgDel, toggle, del, fileIn));
   const headWrap = el('div', {}, head, photoStrip);
 
   return el('div', { class: 'card' + (p.active ? '' : ' inactive') },
@@ -779,7 +777,7 @@ function prodBox(data) {
         el('p', { class: 'hint', style: 'margin:0;line-height:1.6' },
           (pi ? `${B}수량: ${pi.fileName || ''} (${pi.products}개 상품)` : '생산수량 자료가 아직 없어요. 품번·생산수량(또는 입고수량) 열이 있는 엑셀을 올려 주세요. 26FW 판매현황표(Style NO.·Color·입고수량·전체 판매량)도 그대로 올리면 돼요.') +
           ` · 판매수량: ${pi && pi.hasSales ? '올린 파일의 판매량(전체)' : si ? `판매 자료 (${si.from}~${si.to}, 조사 매장 합계)` : '판매 자료 없음'}`)),
-      el('div', { class: 'actions' }, upl.btn)),
+      el('div', { class: 'actions live-only' }, upl.btn)),
     pi ? el('div', { class: 'stats', style: 'margin-top:12px' }, stat(prod.toLocaleString() + '장', `전체 ${B}수량`), stat(sales.toLocaleString() + '장', '전체 판매수량'), stat(prod ? Math.round((sales / prod) * 1000) / 10 + '%' : '-', `판매율 (판매 ÷ ${B})`)) : null,
     upl.result);
 }
@@ -831,25 +829,22 @@ async function load() {
 let DREP = null, DL = '', DT = '';
 const DOPEN = new Set();
 function setTab(t) {
-  const tab = ['display', 'stores', 'gift', 'reports'].includes(t) ? t : 'analysis';
+  const tab = ['display', 'stores', 'gift'].includes(t) ? t : 'analysis';
   $('tabGift').hidden = tab !== 'gift';
   $('tabDisplay').hidden = tab !== 'display';
   $('tabStores').hidden = tab !== 'stores';
-  $('tabReports').hidden = tab !== 'reports';
   $('tabAnalysis').hidden = tab !== 'analysis';
   $('adminTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   try { localStorage.setItem('adminTab', tab); } catch {}
   if (tab === 'display') loadDisplayTab();
   if (tab === 'stores') loadStoresTab();
-  if (tab === 'gift') loadGiftTab();
-  if (tab === 'reports') loadReports();
+  if (tab === 'gift') { loadGiftTab(); loadGiftReports(); }
 }
 
-// ---- 📊 리포트 (조사 회차별 대시보드 링크 + 파일) ----
+// ---- 조사 회차 (고객 반응 분석 하위 메뉴) · 사은품 리포트: 대시보드 링크 + 파일 ----
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
 const FILE_ICON = { pptx: '📊', pdf: '📄', docx: '📝', xlsx: '📗' };
-let REP_KIND = '';
-try { REP_KIND = localStorage.getItem('repKind') || ''; } catch {}
+try { ROUND = localStorage.getItem('round') || ''; } catch {}
 function fileUploader(reportId, done) {
   const status = el('span', { class: 'hint' });
   const input = el('input', { type: 'file', accept: '.pptx,.pdf,.docx,.xlsx', multiple: true, hidden: true });
@@ -864,52 +859,97 @@ function fileUploader(reportId, done) {
     }
     status.textContent = ''; done();
   });
-  return el('span', { class: 'file-up' }, el('button', { type: 'button', class: 'btn', onclick: () => input.click() }, '+ 파일 올리기'), status, input);
+  return el('span', { class: 'file-up' }, el('button', { type: 'button', class: 'btn', onclick: () => input.click() }, '+ 파일 올리기 (PPT·PDF·Word·엑셀)'), status, input);
 }
-function fileRow(f) {
+function fileRow(f, done) {
   const href = '/api/admin/files/' + f.id;
   return el('div', { class: 'file-row' },
     el('span', { class: 'file-ic' }, FILE_ICON[f.ext] || '📁'),
     el('div', { class: 'file-info' }, el('a', { href, download: f.name }, f.name), el('span', { class: 'hint' }, `${fmtSize(f.size)} · ${String(f.at).slice(0, 10)}`)),
     el('a', { class: 'btn', href, download: f.name }, '받기'),
     el('button', { type: 'button', class: 'btn', onclick: async (e) => { const url = location.origin + href; try { await navigator.clipboard.writeText(url); e.target.textContent = '복사됨'; } catch { prompt('링크를 복사하세요', url); } } }, '링크 복사'),
-    el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${f.name}" 파일을 삭제할까요?`)) return; try { await api(href, { method: 'DELETE' }); loadReports(); } catch (ex) { alert(ex.message); } } }, '삭제'));
+    el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${f.name}" 파일을 삭제할까요?`)) return; try { await api(href, { method: 'DELETE' }); done(); } catch (ex) { alert(ex.message); } } }, '삭제'));
 }
-function reportForm(kinds, r) {
-  const box = $('repForm');
-  if (r === null) { box.replaceChildren(); return; }
-  const v = r || { title: '', period: new Date().toISOString().slice(0, 7).replace('-', '.'), kind: kinds[0], link: '', note: '' };
+// 회차 정보 입력 폼 (box 안에 그림). onSave(body) 가 끝나면 폼을 닫아요.
+function repForm(box, heading, v, onSave, opt = {}) {
+  if (!v) { box.replaceChildren(); return; }
   const inp = (k, ph, max) => el('input', { type: 'text', value: v[k] || '', placeholder: ph, maxlength: String(max) });
-  const title = inp('title', '조사 이름 (예: FJ 27SS 어패럴 판매 반응 조사)', 80), period = inp('period', '기간 (예: 2027.05)', 20), link = inp('link', '대시보드 링크 (https://…, 없으면 비워 두기)', 300), note = inp('note', '메모 (기준일, 대상 등)', 300);
-  const kind = el('select', {}, ...kinds.map((k) => el('option', { value: k }, k))); kind.value = v.kind;
-  const save = async () => {
-    const body = JSON.stringify({ title: title.value, period: period.value, kind: kind.value, link: link.value, note: note.value });
-    try { await api(r ? '/api/admin/reports/' + r.id : '/api/admin/reports', { method: r ? 'PUT' : 'POST', body }); reportForm(kinds, null); loadReports(); } catch (ex) { alert(ex.message); }
+  const title = inp('title', opt.titlePh || '조사 이름 (예: FJ 27SS 어패럴 판매 반응 조사)', 80), period = inp('period', '기간 (예: 2027.05)', 20), link = inp('link', '대시보드 링크 (https://…, 없으면 비워 두기)', 300), note = inp('note', '메모 (기준일, 대상 등)', 300);
+  const save = async (e) => {
+    e.target.disabled = true;
+    try { await onSave({ title: title.value, period: period.value, link: link.value, note: note.value }); box.replaceChildren(); } catch (ex) { alert(ex.message); }
+    e.target.disabled = false;
   };
   box.replaceChildren(el('div', { class: 'card rep-form' },
-    el('h2', { style: 'margin:0 0 8px' }, r ? '회차 수정' : '새 조사 회차'),
-    el('div', { class: 'rep-grid' }, title, period, kind, link, note),
-    el('div', { class: 'file-up' }, el('button', { type: 'button', class: 'btn accent', onclick: save }, '저장'), el('button', { type: 'button', class: 'btn', onclick: () => reportForm(kinds, null) }, '취소'))));
+    el('h2', { style: 'margin:0 0 8px' }, heading),
+    opt.warn ? el('p', { class: 'round-warn' }, opt.warn) : null,
+    el('div', { class: 'rep-grid' }, title, period, link, note),
+    el('div', { class: 'file-up' }, el('button', { type: 'button', class: 'btn accent', onclick: save }, opt.saveLabel || '저장'), el('button', { type: 'button', class: 'btn', onclick: () => box.replaceChildren() }, '취소'))));
   title.focus();
 }
-async function loadReports() {
-  let d;
-  try { d = await api('/api/admin/reports'); } catch (ex) { $('repList').replaceChildren(el('p', { class: 'hint' }, ex.message)); return; }
-  $('repNew').onclick = () => reportForm(d.kinds, undefined);
-  const count = (k) => d.reports.filter((r) => !k || r.kind === k).length;
-  $('repKinds').replaceChildren(...['', ...d.kinds].filter((k) => !k || count(k)).map((k) => el('button', { type: 'button', class: REP_KIND === k ? 'on' : '', onclick: () => { REP_KIND = k; try { localStorage.setItem('repKind', k); } catch {} loadReports(); } }, `${k || '전체'} ${count(k)}`)));
-  const list = d.reports.filter((r) => !REP_KIND || r.kind === REP_KIND);
-  const cards = list.map((r) => el('div', { class: 'card rep-card' },
+// 회차 카드: 대시보드 링크 · 수정 · (삭제) · 파일
+function repCard(r, o) {
+  const tags = [r.period || '기간 없음'];
+  if (r.kind === '고객 반응') tags.push(r.active ? '진행 중' : `종료${r.closedAt ? ' ' + String(r.closedAt).slice(0, 10) : ''}`);
+  if (r.evals != null) tags.push(`평가 ${r.evals}건`);
+  return el('div', { class: 'card rep-card' + (r.active ? ' rep-live' : '') },
     el('div', { class: 'rep-top' },
-      el('div', {}, el('div', { class: 'rep-meta' }, el('span', { class: 'tag' }, r.period || '기간 없음'), el('span', { class: 'tag' }, r.kind)), el('h2', { class: 'rep-title' }, r.title), r.note ? el('p', { class: 'hint', style: 'margin:2px 0 0' }, r.note) : null),
+      el('div', {}, el('div', { class: 'rep-meta' }, tags.map((t) => el('span', { class: 'tag' }, t))), el('h2', { class: 'rep-title' }, r.title), r.note ? el('p', { class: 'hint', style: 'margin:2px 0 0' }, r.note) : null),
       el('div', { class: 'actions' },
-        r.link ? el('a', { class: 'btn accent', href: r.link, target: '_blank', rel: 'noopener' }, '📊 대시보드 열기') : null,
-        el('button', { type: 'button', class: 'btn', onclick: () => { reportForm(d.kinds, r); scrollTo({ top: 0, behavior: 'smooth' }); } }, '수정'),
-        el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${r.title}" 회차를 삭제할까요?\n올린 파일 ${r.files.length}개도 함께 삭제돼요. 대시보드(claude.ai)는 지워지지 않아요.`)) return; try { await api('/api/admin/reports/' + r.id, { method: 'DELETE' }); loadReports(); } catch (ex) { alert(ex.message); } } }, '삭제'))),
-    ...(r.files.length ? r.files.map(fileRow) : [el('p', { class: 'hint', style: 'margin:8px 0 0' }, '아직 올린 파일이 없어요.')]),
-    fileUploader(r.id, loadReports)));
-  if (d.loose.length && !REP_KIND) cards.push(el('div', { class: 'card rep-card' }, el('h2', { class: 'rep-title' }, '회차 없는 파일'), ...d.loose.map(fileRow)));
-  $('repList').replaceChildren(...(cards.length ? cards : [el('div', { class: 'card' }, el('p', { class: 'hint', style: 'margin:0' }, '아직 리포트가 없어요. + 새 조사 회차로 추가하세요.'))]));
+        r.link ? el('a', { class: 'btn accent', href: r.link, target: '_blank', rel: 'noopener', title: '유관부서 공유용 리포트 (claude.ai)' }, '📊 대시보드 열기') : null,
+        el('button', { type: 'button', class: 'btn', onclick: o.edit }, '수정'),
+        o.remove ? el('button', { type: 'button', class: 'btn danger', onclick: o.remove }, '삭제') : null)),
+    ...(r.files.length ? r.files.map((f) => fileRow(f, o.reload)) : [el('p', { class: 'hint', style: 'margin:8px 0 0' }, '아직 올린 파일이 없어요. 분석 PPT·PDF 등을 올려 두면 회차별로 모아 볼 수 있어요.')]),
+    fileUploader(r.id, o.reload));
+}
+const putReport = (r) => (body) => api('/api/admin/reports/' + r.id, { method: 'PUT', body: JSON.stringify({ ...body, kind: r.kind }) });
+const delReport = (r, after) => async () => {
+  if (!confirm(`"${r.title}" 회차를 삭제할까요?\n` + (r.evals ? `이 회차의 매장 평가 ${r.evals}건과 ` : '') + `올린 파일 ${r.files.length}개가 함께 삭제되고 되돌릴 수 없어요. 대시보드(claude.ai)는 지워지지 않아요.`)) return;
+  try { await api('/api/admin/reports/' + r.id, { method: 'DELETE' }); after(); } catch (ex) { alert(ex.message); }
+};
+
+// 고객 반응 분석 탭: 회차 칩 → 선택한 회차의 분석 화면
+async function loadRounds(reloadData = true) {
+  let d;
+  try { d = await api('/api/admin/reports'); } catch (ex) { $('roundCard').replaceChildren(el('p', { class: 'error' }, ex.message)); if (reloadData) load(); return; }
+  const rounds = d.reports.filter((r) => r.kind === '고객 반응');
+  const live = rounds.find((r) => r.active);
+  if (ROUND && !rounds.some((r) => r.id === ROUND && !r.active)) ROUND = '';
+  const pick = (id) => { ROUND = id; try { localStorage.setItem('round', id); } catch {} $('roundForm').replaceChildren(); loadRounds(); scrollTo({ top: 0 }); };
+  const startNew = () => repForm($('roundForm'), '새 조사 시작', { title: '', period: new Date().toISOString().slice(0, 7).replace('-', '.') }, async (body) => {
+    const typed = prompt('새 조사를 시작하려면 "새 조사 시작"을 그대로 입력하세요.');
+    if (typed === null) throw new Error('취소했어요.');
+    await api('/api/admin/rounds/start', { method: 'POST', body: JSON.stringify({ ...body, confirm: typed.trim() }) });
+    ROUND = ''; try { localStorage.setItem('round', ''); } catch {}
+    loadRounds();
+  }, { saveLabel: '이 회차로 새 조사 시작', warn: live
+    ? `지금 진행 중인 "${live.title}" 회차(평가 ${live.evals}건)는 그대로 보관되고, 매장 평가는 새 회차에서 처음부터 받아요. 상품 목록·사진·진열/사은품/Z-TEC 자료는 그대로예요. 지난 회차는 위 메뉴에서 언제든 다시 볼 수 있어요.`
+    : '새 회차를 진행 중으로 만들어요. 매장 평가는 이 회차로 모여요.' });
+  $('roundBar').replaceChildren(
+    ...rounds.map((r) => el('button', { type: 'button', class: (ROUND ? r.id === ROUND : r.active) ? 'on' : '', onclick: () => pick(r.active ? '' : r.id), title: r.title },
+      r.active ? el('span', { class: 'live-dot' }) : null, `${r.period ? r.period + ' · ' : ''}${r.title}`, el('span', { class: 'round-n' }, r.active ? '진행 중' : `${r.evals}건`))),
+    el('button', { type: 'button', class: 'round-add', onclick: startNew }, '+ 새 조사 시작'));
+  const cur = ROUND ? rounds.find((r) => r.id === ROUND) : live;
+  const reload = () => loadRounds(false);
+  $('roundCard').replaceChildren(...(cur ? [
+    ROUND ? el('div', { class: 'round-past-banner' }, el('span', {}, `🗂️ 지난 조사 회차 "${cur.title}"를 보고 있어요. 분석 보기와 잘못된 평가 삭제만 할 수 있어요.`), el('button', { type: 'button', class: 'btn', onclick: () => pick('') }, '진행 중 회차로')) : null,
+    repCard(cur, { reload, edit: () => { repForm($('roundForm'), '회차 정보 수정', cur, async (b) => { await putReport(cur)(b); reload(); }); scrollTo({ top: 0, behavior: 'smooth' }); }, remove: cur.active ? null : delReport(cur, () => pick('')) }),
+  ] : [el('div', { class: 'card' }, el('p', { class: 'hint', style: 'margin:0' }, '진행 중인 조사 회차가 없어요. + 새 조사 시작으로 만들어 주세요.'))]));
+  $('tabAnalysis').classList.toggle('past', !!ROUND);
+  $('evalCsv').href = roundUrl('/api/admin/evaluations.csv');
+  if (reloadData) load();
+}
+
+// 사은품 니즈 탭: 리포트 카드
+async function loadGiftReports() {
+  let d;
+  try { d = await api('/api/admin/reports'); } catch (ex) { $('giftReports').replaceChildren(el('p', { class: 'error' }, ex.message)); return; }
+  const list = d.reports.filter((r) => r.kind === '사은품');
+  const form = (r) => repForm($('giftRepForm'), r ? '리포트 수정' : '사은품 리포트 추가', r || { title: '', period: new Date().getFullYear() + '' },
+    async (b) => { if (r) await putReport(r)(b); else await api('/api/admin/reports', { method: 'POST', body: JSON.stringify({ ...b, kind: '사은품' }) }); loadGiftReports(); },
+    { titlePh: '리포트 이름 (예: FJ 2027 사은품 니즈 조사)' });
+  $('giftRepNew').onclick = () => form(null);
+  $('giftReports').replaceChildren(...list.map((r) => repCard(r, { reload: loadGiftReports, edit: () => form(r), remove: delReport(r, loadGiftReports) })));
 }
 
 // ---- 📷 매장 디스플레이 대시보드 ----
@@ -1924,7 +1964,7 @@ async function init() {
     li.remove();
     uploadMany(prepareFiles(files));
   };
-  load();
+  loadRounds();
 }
 function $(id) { return document.getElementById(id); }
 

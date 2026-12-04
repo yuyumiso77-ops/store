@@ -16,9 +16,10 @@ const FILE_DIR = path.join(DATA_DIR, 'files'); // 관리자 전용 리포트 파
 const FILE_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const FILE_MAX = 30 * 1024 * 1024;
 // 📊 리포트 회차: 조사마다 대시보드 링크·파일을 한 카드에 모음 (정기 조사 누적)
-const REPORT_KINDS = ['판매 반응', '사은품', '진열', '기타'];
+const REPORT_KINDS = ['고객 반응', '사은품'];
+const ROUND_DIR = path.join(DATA_DIR, 'rounds'); // 지난 고객 반응 조사 회차 보관 (평가·상품·생산·판매·AI 요약)
 const REPORT_SEED = [
-  { id: 'r26fw-sell', title: 'FJ 26FW 어패럴 판매 반응 조사', period: '2026.11', kind: '판매 반응', link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '상품 평가·진열 체크·디스플레이 사진 12월 2일 기준, 판매는 11월 22일까지' },
+  { id: 'r26fw-sell', title: 'FJ 26FW 어패럴 판매 반응 조사', period: '2026.11', kind: '고객 반응', active: true, link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '상품 평가·진열 체크·디스플레이 사진 12월 2일 기준, 판매는 11월 22일까지' },
   { id: 'r26-gift', title: 'FJ 2026 사은품 니즈 조사', period: '2026.11', kind: '사은품', link: 'https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr', note: '응답 50/54 매장, 12월 2일 기준' },
 ];
 function reportInput(b) {
@@ -26,11 +27,47 @@ function reportInput(b) {
   const link = String(b.link || '').trim();
   if (!title) return { error: '조사 이름을 적어 주세요.' };
   if (link && !/^https:\/\/[^\s"<>]+$/.test(link)) return { error: '대시보드 링크는 https:// 로 시작하는 주소여야 해요.' };
-  return { title, period, note, link: link.slice(0, 300), kind: REPORT_KINDS.includes(b.kind) ? b.kind : '기타' };
+  return { title, period, note, link: link.slice(0, 300), kind: REPORT_KINDS.includes(b.kind) ? b.kind : '고객 반응' };
+}
+// 고객 반응 조사 회차: 진행 중 회차 = db.evaluations(라이브), 지난 회차 = rounds/<id>.json 보관본
+const ROUND_CACHE = new Map();
+const activeRound = () => db.reports.find((r) => r.kind === '고객 반응' && r.active) || null;
+function roundArchive(id) {
+  if (ROUND_CACHE.has(id)) return ROUND_CACHE.get(id);
+  let a = null;
+  try { a = JSON.parse(fs.readFileSync(path.join(ROUND_DIR, id + '.json'), 'utf8')); } catch { a = null; }
+  if (a) ROUND_CACHE.set(id, a);
+  return a;
+}
+function saveRoundArchive(id, a) {
+  fs.mkdirSync(ROUND_DIR, { recursive: true });
+  fs.writeFileSync(path.join(ROUND_DIR, id + '.json'), JSON.stringify(a));
+  ROUND_CACHE.set(id, a);
+}
+// 지난 회차를 잠깐 라이브 자리에 올려 두고 동기 함수 실행 (끝나면 바로 원래대로)
+const ROUND_KEYS = ['evaluations', 'products', 'production', 'sales', 'summaries'];
+function withRound(a, fn) {
+  const keep = Object.fromEntries(ROUND_KEYS.map((k) => [k, db[k]]));
+  Object.assign(db, { evaluations: a.evaluations || [], products: a.products || [], production: a.production || null, sales: a.sales || null, summaries: { ...db.summaries, ...(a.summaries || {}) } });
+  try { return fn(); } finally { Object.assign(db, keep); }
+}
+function startRound(v) {
+  const cur = activeRound();
+  if (cur) {
+    const summaries = Object.fromEntries(Object.entries(db.summaries).filter(([k]) => k.startsWith('product:')));
+    saveRoundArchive(cur.id, { savedAt: new Date().toISOString(), evaluations: db.evaluations, products: db.products, production: db.production, sales: db.sales, summaries });
+    cur.active = false; cur.closedAt = new Date().toISOString();
+    db.evaluations = [];
+    Object.keys(summaries).forEach((k) => delete db.summaries[k]);
+  }
+  const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, kind: '고객 반응', active: true, at: new Date().toISOString() };
+  db.reports.push(r);
+  saveDb();
+  return r;
 }
 function reportsView() {
   const files = (id) => db.files.filter((f) => (f.report || '') === id).sort((x, y) => String(y.at).localeCompare(String(x.at)));
-  const reports = db.reports.slice().sort((x, y) => String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => ({ ...r, files: files(r.id) }));
+  const reports = db.reports.slice().sort((x, y) => (y.active ? 1 : 0) - (x.active ? 1 : 0) || String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => ({ ...r, files: files(r.id), evals: r.active ? db.evaluations.length : r.kind === '고객 반응' ? ((roundArchive(r.id) || {}).evaluations || []).length : null }));
   return { kinds: REPORT_KINDS, reports, loose: files('') };
 }
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -96,6 +133,8 @@ function loadDb() {
 }
 const db = loadDb();
 if (!db.reports) { db.reports = REPORT_SEED.map((r) => ({ ...r, at: new Date().toISOString() })); }
+db.reports.forEach((r) => { if (!REPORT_KINDS.includes(r.kind)) r.kind = r.id === 'r26-gift' ? '사은품' : '고객 반응'; });
+if (!db.reports.some((r) => r.kind === '고객 반응' && r.active)) { const c = db.reports.filter((r) => r.kind === '고객 반응' && !fs.existsSync(path.join(ROUND_DIR, r.id + '.json'))).pop(); if (c) c.active = true; }
 let DB_VER = 0; // 저장할 때마다 올라감 → 무거운 집계(summary) 재사용 판단
 function saveDb() {
   DB_VER++;
@@ -1479,6 +1518,30 @@ async function handle(req, res) {
   // 관리자
   if (p === '/admin' || p.startsWith('/api/admin/')) {
     if (!guard(req, res, 'admin')) return;
+    // 지난 고객 반응 회차 보기: ?round=<id>
+    const rq = url.searchParams.get('round');
+    const cur = activeRound();
+    if (rq && !(cur && cur.id === rq) && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports')) {
+      const rr = db.reports.find((r) => r.id === rq && r.kind === '고객 반응');
+      const a = rr && roundArchive(rq);
+      if (!a) return send(res, 404, { error: '지난 조사 회차 자료가 없어요.' });
+      if (m === 'GET' && p === '/api/admin/summary') return send(res, 200, { ...withRound(a, computeSummary), round: { id: rr.id, title: rr.title, archived: true } });
+      const dv = p.match(/^\/api\/admin\/evaluations\/([\w-]+)$/);
+      if (m === 'DELETE' && dv) {
+        const before = a.evaluations.length;
+        a.evaluations = a.evaluations.filter((e) => e.id !== dv[1]);
+        if (a.evaluations.length === before) return send(res, 404, { error: '평가가 없습니다.' });
+        saveRoundArchive(rq, a);
+        return send(res, 200, { ok: true });
+      }
+      const readOnly = m === 'GET' && (/^\/api\/admin\/products\/[\w-]+\/evaluations$/.test(p) || /^\/api\/admin\/ai-summary\/product:[\w-]+$/.test(p) || p === '/api/admin/evaluations.csv');
+      if (!readOnly) return send(res, 400, { error: '지난 조사 회차는 보기·평가 삭제만 할 수 있어요.' });
+      // 동기 처리 라우트만: 응답을 보내는 순간 원래 자료로 되돌림
+      const keep = Object.fromEntries(ROUND_KEYS.map((k) => [k, db[k]]));
+      Object.assign(db, { evaluations: a.evaluations || [], products: a.products || [], production: a.production || null, sales: a.sales || null, summaries: { ...db.summaries, ...(a.summaries || {}) } });
+      const end = res.end.bind(res);
+      res.end = (...x) => { Object.assign(db, keep); return end(...x); };
+    }
 
     if (m === 'GET' && p === '/admin') return serveStatic(res, 'admin.html');
     if (m === 'GET' && p === '/api/admin/summary') return send(res, 200, summary());
@@ -1519,9 +1582,17 @@ async function handle(req, res) {
     // 📷 매장 디스플레이 대시보드
     // ---- 📊 리포트 회차 ----
     if (m === 'GET' && p === '/api/admin/reports') return send(res, 200, reportsView());
+    if (m === 'POST' && p === '/api/admin/rounds/start') {
+      const b = await readBody(req);
+      const v = reportInput({ ...b, kind: '고객 반응' });
+      if (v.error) return send(res, 400, v);
+      if (cleanText(b.confirm, 20) !== '새 조사 시작') return send(res, 400, { error: '확인 문구가 맞지 않아요.' });
+      return send(res, 201, startRound(v));
+    }
     if (m === 'POST' && p === '/api/admin/reports') {
       const v = reportInput(await readBody(req));
       if (v.error) return send(res, 400, v);
+      if (v.kind === '고객 반응') return send(res, 400, { error: '고객 반응 조사는 "새 조사 시작"으로 만들어 주세요.' });
       const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, at: new Date().toISOString() };
       db.reports.push(r); saveDb();
       return send(res, 201, r);
@@ -1533,10 +1604,12 @@ async function handle(req, res) {
       if (m === 'PUT') {
         const v = reportInput(await readBody(req));
         if (v.error) return send(res, 400, v);
-        Object.assign(r, v); saveDb();
+        Object.assign(r, { ...v, kind: r.kind }); saveDb();
         return send(res, 200, r);
       }
       if (m === 'DELETE') {
+        if (r.active) return send(res, 400, { error: '진행 중인 조사는 삭제할 수 없어요. 새 조사를 시작한 뒤 지울 수 있어요.' });
+        fs.rmSync(path.join(ROUND_DIR, r.id + '.json'), { force: true }); ROUND_CACHE.delete(r.id);
         db.files.filter((f) => f.report === r.id).forEach((f) => fs.rmSync(path.join(FILE_DIR, f.id + '.' + f.ext), { force: true }));
         db.files = db.files.filter((f) => f.report !== r.id);
         db.reports = db.reports.filter((x) => x !== r); saveDb();
