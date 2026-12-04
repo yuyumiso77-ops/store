@@ -149,9 +149,16 @@ body.admin .vact ol { margin: 4px 0 0; padding-left: 18px; line-height: 1.55; }
 @media (max-width: 640px) { body.admin .vstores { grid-template-columns: 1fr; } body.admin .vstrip { grid-template-columns: repeat(4, 1fr); } }
 
 /* 📁 리포트 파일 */
-body.admin #repFiles .fold { margin-top: 12px; }
 body.admin .file-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line, #eee); flex-wrap: wrap; }
 body.admin .file-ic { font-size: 20px; }
 body.admin .file-info { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; }
 body.admin .file-info a { font-weight: 600; word-break: break-all; }
 body.admin .file-up { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+body.admin .rep-card { margin-bottom: 12px; }
+body.admin .rep-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+body.admin .rep-meta { display: flex; gap: 6px; margin-bottom: 4px; }
+body.admin .rep-title { margin: 0; font-size: 18px; }
+body.admin .rep-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+body.admin .rep-grid input, body.admin .rep-grid select { width: 100%; box-sizing: border-box; }
+body.admin .rep-grid input:nth-child(4), body.admin .rep-grid input:nth-child(5) { grid-column: 1 / -1; }
+@media (max-width: 640px) { body.admin .rep-grid { grid-template-columns: 1fr; } }

@@ -17,6 +17,7 @@
     <button type="button" data-tab="display">진열 현황</button>
     <button type="button" data-tab="gift">사은품 니즈</button>
     <button type="button" data-tab="stores">매장 참여 현황</button>
+    <button type="button" data-tab="reports">📊 리포트</button>
   </div>
 
   <div class="vlb" id="vLb" hidden><div class="vlb-in"><img id="vLbImg" alt=""><div class="vlb-bar"><span id="vLbCap"></span><span class="vlb-btns"><button type="button" class="btn" id="vLbPrev">‹ 이전</button><button type="button" class="btn" id="vLbNext">다음 ›</button><button type="button" class="btn danger" id="vLbDel">🗑 삭제</button><button type="button" class="btn" id="vLbClose">닫기</button></span></div></div></div>
@@ -30,6 +31,19 @@
       <div class="actions"><a class="btn accent" href="https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr" target="_blank" rel="noopener" title="유관부서 공유용 2026 사은품 니즈 조사 리포트 (claude.ai)">📊 리포트 대시보드</a><a class="btn" href="/api/admin/gifts.csv">사은품 CSV</a></div>
     </div>
     <div id="giftBody"><p class="hint">불러오는 중…</p></div>
+  </div>
+
+  <div id="tabReports" hidden>
+    <div class="product-head">
+      <div>
+        <h1>📊 리포트</h1>
+        <p class="sub">조사 회차마다 대시보드 링크와 PPT·PDF·Word·엑셀 파일을 모아 둡니다. 최신 회차가 위에 와요. 파일은 관리자 비밀번호로만 받을 수 있어요.</p>
+      </div>
+      <div class="actions"><button type="button" class="btn accent" id="repNew">+ 새 조사 회차</button></div>
+    </div>
+    <div id="repForm"></div>
+    <div class="chips bold-chips" id="repKinds" style="margin:0 0 12px"></div>
+    <div id="repList"></div>
   </div>
 
   <div id="tabStores" hidden>
@@ -139,7 +153,6 @@
       <a class="btn" href="/api/admin/evaluations.csv">CSV 내려받기</a>
     </div>
   </div>
-  <div id="repFiles"></div>
 
   <div class="card">
     <div class="stats" id="stats"></div>
@@ -818,52 +831,85 @@ async function load() {
 let DREP = null, DL = '', DT = '';
 const DOPEN = new Set();
 function setTab(t) {
-  const tab = ['display', 'stores', 'gift'].includes(t) ? t : 'analysis';
+  const tab = ['display', 'stores', 'gift', 'reports'].includes(t) ? t : 'analysis';
   $('tabGift').hidden = tab !== 'gift';
   $('tabDisplay').hidden = tab !== 'display';
   $('tabStores').hidden = tab !== 'stores';
+  $('tabReports').hidden = tab !== 'reports';
   $('tabAnalysis').hidden = tab !== 'analysis';
   $('adminTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   try { localStorage.setItem('adminTab', tab); } catch {}
   if (tab === 'display') loadDisplayTab();
   if (tab === 'stores') loadStoresTab();
   if (tab === 'gift') loadGiftTab();
-  if (tab === 'analysis') loadFiles();
+  if (tab === 'reports') loadReports();
 }
 
-// ---- 📁 리포트 파일 (PPT·PDF·Word·엑셀, 관리자만 받기) ----
+// ---- 📊 리포트 (조사 회차별 대시보드 링크 + 파일) ----
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
 const FILE_ICON = { pptx: '📊', pdf: '📄', docx: '📝', xlsx: '📗' };
-async function loadFiles() {
-  const box = $('repFiles');
-  let list = [];
-  try { list = await api('/api/admin/files'); } catch (ex) { box.replaceChildren(el('p', { class: 'hint' }, ex.message)); return; }
+let REP_KIND = '';
+try { REP_KIND = localStorage.getItem('repKind') || ''; } catch {}
+function fileUploader(reportId, done) {
   const status = el('span', { class: 'hint' });
-  const input = el('input', { type: 'file', accept: '.pptx,.pdf,.docx,.xlsx', hidden: true });
+  const input = el('input', { type: 'file', accept: '.pptx,.pdf,.docx,.xlsx', multiple: true, hidden: true });
   input.addEventListener('change', async () => {
-    const f = input.files[0]; if (!f) return;
-    status.textContent = `올리는 중… ${f.name}`;
-    try {
-      const r = await fetch('/api/admin/files?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || '올리기 실패');
-      loadFiles();
-    } catch (ex) { status.textContent = ''; alert(ex.message); }
+    for (const f of [...input.files]) {
+      status.textContent = `올리는 중… ${f.name}`;
+      try {
+        const r = await fetch(`/api/admin/files?name=${encodeURIComponent(f.name)}&report=${encodeURIComponent(reportId)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || '올리기 실패');
+      } catch (ex) { alert(`${f.name}: ${ex.message}`); }
+    }
+    status.textContent = ''; done();
   });
-  const rows = list.map((f) => {
-    const href = '/api/admin/files/' + f.id;
-    return el('div', { class: 'file-row' },
-      el('span', { class: 'file-ic' }, FILE_ICON[f.ext] || '📁'),
-      el('div', { class: 'file-info' }, el('a', { href, download: f.name }, f.name), el('span', { class: 'hint' }, `${fmtSize(f.size)} · ${String(f.at).slice(0, 10)}`)),
-      el('a', { class: 'btn', href, download: f.name }, '받기'),
-      el('button', { type: 'button', class: 'btn', onclick: async (e) => { const url = location.origin + href; try { await navigator.clipboard.writeText(url); e.target.textContent = '복사됨'; } catch { prompt('링크를 복사하세요', url); } } }, '링크 복사'),
-      el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${f.name}" 파일을 삭제할까요?`)) return; try { await api(href, { method: 'DELETE' }); loadFiles(); } catch (ex) { alert(ex.message); } } }, '삭제'));
-  });
-  box.replaceChildren(fold('repFiles', '📁 리포트 파일', `${list.length}개 · 관리자 비밀번호로만 받을 수 있어요`, [
-    el('p', { class: 'hint' }, '유관부서 공유용 PPT·PDF·Word·엑셀 파일을 여기 올려 두고 받을 수 있어요. 링크도 관리자 로그인이 있어야 열려요. (30MB까지)'),
-    ...(rows.length ? rows : [el('p', { class: 'hint' }, '아직 올린 파일이 없어요.')]),
-    el('div', { class: 'file-up' }, el('button', { type: 'button', class: 'btn accent', onclick: () => input.click() }, '+ 파일 올리기'), status, input),
-  ], true));
+  return el('span', { class: 'file-up' }, el('button', { type: 'button', class: 'btn', onclick: () => input.click() }, '+ 파일 올리기'), status, input);
+}
+function fileRow(f) {
+  const href = '/api/admin/files/' + f.id;
+  return el('div', { class: 'file-row' },
+    el('span', { class: 'file-ic' }, FILE_ICON[f.ext] || '📁'),
+    el('div', { class: 'file-info' }, el('a', { href, download: f.name }, f.name), el('span', { class: 'hint' }, `${fmtSize(f.size)} · ${String(f.at).slice(0, 10)}`)),
+    el('a', { class: 'btn', href, download: f.name }, '받기'),
+    el('button', { type: 'button', class: 'btn', onclick: async (e) => { const url = location.origin + href; try { await navigator.clipboard.writeText(url); e.target.textContent = '복사됨'; } catch { prompt('링크를 복사하세요', url); } } }, '링크 복사'),
+    el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${f.name}" 파일을 삭제할까요?`)) return; try { await api(href, { method: 'DELETE' }); loadReports(); } catch (ex) { alert(ex.message); } } }, '삭제'));
+}
+function reportForm(kinds, r) {
+  const box = $('repForm');
+  if (r === null) { box.replaceChildren(); return; }
+  const v = r || { title: '', period: new Date().toISOString().slice(0, 7).replace('-', '.'), kind: kinds[0], link: '', note: '' };
+  const inp = (k, ph, max) => el('input', { type: 'text', value: v[k] || '', placeholder: ph, maxlength: String(max) });
+  const title = inp('title', '조사 이름 (예: FJ 27SS 어패럴 판매 반응 조사)', 80), period = inp('period', '기간 (예: 2027.05)', 20), link = inp('link', '대시보드 링크 (https://…, 없으면 비워 두기)', 300), note = inp('note', '메모 (기준일, 대상 등)', 300);
+  const kind = el('select', {}, ...kinds.map((k) => el('option', { value: k }, k))); kind.value = v.kind;
+  const save = async () => {
+    const body = JSON.stringify({ title: title.value, period: period.value, kind: kind.value, link: link.value, note: note.value });
+    try { await api(r ? '/api/admin/reports/' + r.id : '/api/admin/reports', { method: r ? 'PUT' : 'POST', body }); reportForm(kinds, null); loadReports(); } catch (ex) { alert(ex.message); }
+  };
+  box.replaceChildren(el('div', { class: 'card rep-form' },
+    el('h2', { style: 'margin:0 0 8px' }, r ? '회차 수정' : '새 조사 회차'),
+    el('div', { class: 'rep-grid' }, title, period, kind, link, note),
+    el('div', { class: 'file-up' }, el('button', { type: 'button', class: 'btn accent', onclick: save }, '저장'), el('button', { type: 'button', class: 'btn', onclick: () => reportForm(kinds, null) }, '취소'))));
+  title.focus();
+}
+async function loadReports() {
+  let d;
+  try { d = await api('/api/admin/reports'); } catch (ex) { $('repList').replaceChildren(el('p', { class: 'hint' }, ex.message)); return; }
+  $('repNew').onclick = () => reportForm(d.kinds, undefined);
+  const count = (k) => d.reports.filter((r) => !k || r.kind === k).length;
+  $('repKinds').replaceChildren(...['', ...d.kinds].filter((k) => !k || count(k)).map((k) => el('button', { type: 'button', class: REP_KIND === k ? 'on' : '', onclick: () => { REP_KIND = k; try { localStorage.setItem('repKind', k); } catch {} loadReports(); } }, `${k || '전체'} ${count(k)}`)));
+  const list = d.reports.filter((r) => !REP_KIND || r.kind === REP_KIND);
+  const cards = list.map((r) => el('div', { class: 'card rep-card' },
+    el('div', { class: 'rep-top' },
+      el('div', {}, el('div', { class: 'rep-meta' }, el('span', { class: 'tag' }, r.period || '기간 없음'), el('span', { class: 'tag' }, r.kind)), el('h2', { class: 'rep-title' }, r.title), r.note ? el('p', { class: 'hint', style: 'margin:2px 0 0' }, r.note) : null),
+      el('div', { class: 'actions' },
+        r.link ? el('a', { class: 'btn accent', href: r.link, target: '_blank', rel: 'noopener' }, '📊 대시보드 열기') : null,
+        el('button', { type: 'button', class: 'btn', onclick: () => { reportForm(d.kinds, r); scrollTo({ top: 0, behavior: 'smooth' }); } }, '수정'),
+        el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${r.title}" 회차를 삭제할까요?\n올린 파일 ${r.files.length}개도 함께 삭제돼요. 대시보드(claude.ai)는 지워지지 않아요.`)) return; try { await api('/api/admin/reports/' + r.id, { method: 'DELETE' }); loadReports(); } catch (ex) { alert(ex.message); } } }, '삭제'))),
+    ...(r.files.length ? r.files.map(fileRow) : [el('p', { class: 'hint', style: 'margin:8px 0 0' }, '아직 올린 파일이 없어요.')]),
+    fileUploader(r.id, loadReports)));
+  if (d.loose.length && !REP_KIND) cards.push(el('div', { class: 'card rep-card' }, el('h2', { class: 'rep-title' }, '회차 없는 파일'), ...d.loose.map(fileRow)));
+  $('repList').replaceChildren(...(cards.length ? cards : [el('div', { class: 'card' }, el('p', { class: 'hint', style: 'margin:0' }, '아직 리포트가 없어요. + 새 조사 회차로 추가하세요.'))]));
 }
 
 // ---- 📷 매장 디스플레이 대시보드 ----

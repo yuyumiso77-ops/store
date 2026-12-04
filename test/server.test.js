@@ -781,3 +781,22 @@ test('리포트 파일: 관리자만 올리고 받고 삭제', async () => {
   assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { method: 'DELETE', headers: admin })).status, 200);
   assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404);
 });
+
+test('리포트 회차: 기본 2개, 추가·수정·파일 연결·삭제', async () => {
+  const get = async () => (await fetch(base + '/api/admin/reports', { headers: admin })).json();
+  let d = await get();
+  assert.ok(d.reports.some((r) => r.kind === '판매 반응') && d.reports.some((r) => r.kind === '사은품'));
+  assert.strictEqual((await fetch(base + '/api/admin/reports', { headers: staff })).status, 401);
+  assert.strictEqual((await fetch(base + '/api/admin/reports', { method: 'POST', headers: admin, body: JSON.stringify({ title: 'x', link: 'javascript:alert(1)' }) })).status, 400);
+  const r = await (await fetch(base + '/api/admin/reports', { method: 'POST', headers: admin, body: JSON.stringify({ title: 'FJ 27SS 판매 반응 조사', period: '2027.05', kind: '판매 반응', link: 'https://claude.ai/artifact/abc' }) })).json();
+  d = await get();
+  assert.strictEqual(d.reports[0].id, r.id); // 최신 회차가 위
+  await fetch(base + '/api/admin/reports/' + r.id, { method: 'PUT', headers: admin, body: JSON.stringify({ title: 'FJ 27SS 판매 반응 조사 1차', period: '2027.05', kind: '판매 반응' }) });
+  const f = await (await fetch(base + `/api/admin/files?name=a.pdf&report=${r.id}`, { method: 'POST', headers: { ...admin, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('%PDF-1.4') })).json();
+  d = await get();
+  const got = d.reports.find((x) => x.id === r.id);
+  assert.strictEqual(got.title, 'FJ 27SS 판매 반응 조사 1차');
+  assert.deepStrictEqual(got.files.map((x) => x.id), [f.id]);
+  assert.strictEqual((await fetch(base + '/api/admin/reports/' + r.id, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404); // 회차 파일도 함께 삭제
+});

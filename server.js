@@ -15,6 +15,24 @@ const IMG_DIR = path.join(DATA_DIR, 'images');
 const FILE_DIR = path.join(DATA_DIR, 'files'); // 관리자 전용 리포트 파일 (PPT·PDF·Word·엑셀)
 const FILE_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const FILE_MAX = 30 * 1024 * 1024;
+// 📊 리포트 회차: 조사마다 대시보드 링크·파일을 한 카드에 모음 (정기 조사 누적)
+const REPORT_KINDS = ['판매 반응', '사은품', '진열', '기타'];
+const REPORT_SEED = [
+  { id: 'r26fw-sell', title: 'FJ 26FW 어패럴 판매 반응 조사', period: '2026.11', kind: '판매 반응', link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '상품 평가·진열 체크·디스플레이 사진 12월 2일 기준, 판매는 11월 22일까지' },
+  { id: 'r26-gift', title: 'FJ 2026 사은품 니즈 조사', period: '2026.11', kind: '사은품', link: 'https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr', note: '응답 50/54 매장, 12월 2일 기준' },
+];
+function reportInput(b) {
+  const title = cleanText(b.title, 80), period = cleanText(b.period, 20), note = cleanText(b.note, 300);
+  const link = String(b.link || '').trim();
+  if (!title) return { error: '조사 이름을 적어 주세요.' };
+  if (link && !/^https:\/\/[^\s"<>]+$/.test(link)) return { error: '대시보드 링크는 https:// 로 시작하는 주소여야 해요.' };
+  return { title, period, note, link: link.slice(0, 300), kind: REPORT_KINDS.includes(b.kind) ? b.kind : '기타' };
+}
+function reportsView() {
+  const files = (id) => db.files.filter((f) => (f.report || '') === id).sort((x, y) => String(y.at).localeCompare(String(x.at)));
+  const reports = db.reports.slice().sort((x, y) => String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => ({ ...r, files: files(r.id) }));
+  return { kinds: REPORT_KINDS, reports, loose: files('') };
+}
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // 선택지 (화면과 공유) — 골프웨어 매장용
@@ -71,12 +89,13 @@ const OPTIONS = {
 function loadDb() {
   try {
     const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null, vmd: d.vmd || [], vmdAi: d.vmdAi || {}, files: d.files || [] };
+    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null, vmd: d.vmd || [], vmdAi: d.vmdAi || {}, files: d.files || [], reports: d.reports || null };
   } catch {
-    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [], vmd: [], vmdAi: {}, files: [] };
+    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [], vmd: [], vmdAi: {}, files: [], reports: null };
   }
 }
 const db = loadDb();
+if (!db.reports) { db.reports = REPORT_SEED.map((r) => ({ ...r, at: new Date().toISOString() })); }
 let DB_VER = 0; // 저장할 때마다 올라감 → 무거운 집계(summary) 재사용 판단
 function saveDb() {
   DB_VER++;
@@ -1498,6 +1517,32 @@ async function handle(req, res) {
     // ---- 진열 현황 ----
     if (m === 'GET' && p === '/api/admin/display') return send(res, 200, displayReport());
     // 📷 매장 디스플레이 대시보드
+    // ---- 📊 리포트 회차 ----
+    if (m === 'GET' && p === '/api/admin/reports') return send(res, 200, reportsView());
+    if (m === 'POST' && p === '/api/admin/reports') {
+      const v = reportInput(await readBody(req));
+      if (v.error) return send(res, 400, v);
+      const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, at: new Date().toISOString() };
+      db.reports.push(r); saveDb();
+      return send(res, 201, r);
+    }
+    const arm = p.match(/^\/api\/admin\/reports\/([\w-]+)$/);
+    if (arm) {
+      const r = db.reports.find((x) => x.id === arm[1]);
+      if (!r) return send(res, 404, { error: '리포트 회차가 없어요.' });
+      if (m === 'PUT') {
+        const v = reportInput(await readBody(req));
+        if (v.error) return send(res, 400, v);
+        Object.assign(r, v); saveDb();
+        return send(res, 200, r);
+      }
+      if (m === 'DELETE') {
+        db.files.filter((f) => f.report === r.id).forEach((f) => fs.rmSync(path.join(FILE_DIR, f.id + '.' + f.ext), { force: true }));
+        db.files = db.files.filter((f) => f.report !== r.id);
+        db.reports = db.reports.filter((x) => x !== r); saveDb();
+        return send(res, 200, { ok: true });
+      }
+    }
     // ---- 리포트 파일 (관리자만 올리고 받음) ----
     if (m === 'GET' && p === '/api/admin/files') return send(res, 200, db.files.slice().sort((x, y) => String(y.at).localeCompare(String(x.at))));
     if (m === 'POST' && p === '/api/admin/files') {
@@ -1508,7 +1553,9 @@ async function handle(req, res) {
       try { buf = await readRaw(req, FILE_MAX); } catch { return send(res, 400, { error: '파일이 너무 커요 (30MB까지).' }); }
       if (!buf.length) return send(res, 400, { error: '빈 파일이에요.' });
       fs.mkdirSync(FILE_DIR, { recursive: true });
-      const f = { id: crypto.randomUUID().slice(0, 12), name, ext: ext.toLowerCase(), size: buf.length, at: new Date().toISOString() };
+      const rid = url.searchParams.get('report') || '';
+      if (rid && !db.reports.some((r) => r.id === rid)) return send(res, 404, { error: '리포트 회차가 없어요.' });
+      const f = { id: crypto.randomUUID().slice(0, 12), name, ext: ext.toLowerCase(), size: buf.length, report: rid, at: new Date().toISOString() };
       fs.writeFileSync(path.join(FILE_DIR, f.id + '.' + f.ext), buf);
       db.files.push(f);
       saveDb();
