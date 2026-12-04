@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<title>매장 조사 관리 (본사용)</title>
+<title>매장 조사 통합 관리 (본사용)</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/admin-theme.css">
 <link rel="icon" type="image/png" href="/favicon.png">
 </head>
 <body class="admin">
 <main class="wrap wide">
-  <header class="brand brand-title"><img src="/logo.png" alt="FootJoy" width="473" height="120"><span class="bdiv"></span><span class="btitle">매장 조사 관리</span><span class="tag">본사용</span><span class="bulk-ai-wrap report-link-wrap" data-bulk-ai></span></header>
+  <header class="brand brand-title"><img src="/logo.png" alt="FootJoy" width="473" height="120"><span class="bdiv"></span><span class="btitle">매장 조사 통합 관리</span><span class="tag">본사용</span><span class="bulk-ai-wrap report-link-wrap" data-bulk-ai></span></header>
   <div class="modetabs" id="adminTabs">
-    <button type="button" data-tab="analysis">고객 반응 분석</button>
-    <button type="button" data-tab="display">진열 현황</button>
-    <button type="button" data-tab="gift">사은품 니즈</button>
+    <button type="button" data-tab="analysis">고객 반응 조사</button>
+    <button type="button" data-tab="display">진열 조사</button>
+    <button type="button" data-tab="gift">사은품 조사</button>
     <button type="button" data-tab="stores">매장 참여 현황</button>
   </div>
 
@@ -24,8 +24,8 @@
   <div id="tabGift" hidden>
     <div class="product-head">
       <div>
-        <h1>사은품 니즈 조사</h1>
-        <p class="sub">2026년 한 해 동안 매장에서 느낀 구매 사은품 반응과 바람이에요. 매장당 한 번 작성해요. (매장 링크: <code>/?mode=gift</code>)</p>
+        <h1>사은품 조사</h1>
+        <p class="sub">매장에서 느낀 구매 사은품 반응과 바람이에요. 조사 회차마다 매장당 한 번 작성해요. (매장 링크: <code>/?mode=gift</code>)</p>
       </div>
       <div class="actions"><a class="btn" href="/api/admin/gifts.csv">사은품 CSV</a></div>
     </div>
@@ -72,7 +72,7 @@
   <div id="tabDisplay" hidden>
     <div class="product-head">
       <div>
-        <h1>진열 현황</h1>
+        <h1>진열 조사</h1>
         <p class="sub">매장별로 체크한 SKU(품번 × 컬러) 진열 상태를 모아 봅니다.</p>
       </div>
       <div class="actions">
@@ -148,7 +148,7 @@
   <div id="tabAnalysis">
   <div class="product-head">
     <div>
-      <h1>고객 반응 분석</h1>
+      <h1>고객 반응 조사</h1>
       <p class="sub">매장별로 평가한 고객 반응, 판매 반응, 장단점, 개선 의견을 모아 봅니다.</p>
     </div>
     <div class="actions">
@@ -859,7 +859,7 @@ function setTab(t) {
   roundNav(tab); // 회차를 펼쳐 둔 탭만 내용 불러옴
 }
 
-// ---- 조사 회차 (고객 반응 분석 하위 메뉴) · 사은품 리포트: 대시보드 링크 + 파일 ----
+// ---- 조사 회차 (탭마다 하위 메뉴): 대시보드 링크 + 파일 ----
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
 const FILE_ICON = { pptx: '📊', pdf: '📄', docx: '📝', xlsx: '📗' };
 function fileUploader(reportId, done) {
