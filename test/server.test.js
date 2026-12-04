@@ -817,3 +817,34 @@ test('조사 회차: 새 조사 시작 → 지난 회차 보관·보기·평가 
   assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404);
   assert.strictEqual((await fetch(base + '/api/admin/summary?round=' + first.id, { headers: admin })).status, 404);
 });
+
+test('조사 회차: 진열·사은품도 탭마다 따로 새 조사 시작 → 지난 회차는 보기만', async () => {
+  const reps = async () => (await (await fetch(base + '/api/admin/reports', { headers: admin })).json()).reports;
+  const live = async (kind) => (await reps()).find((r) => r.kind === kind && r.active);
+  const d0 = await live('진열'), g0 = await live('사은품');
+  assert.ok(d0 && g0, '진열·사은품 진행 중 회차가 있어야 해요');
+  await fetch(base + '/api/admin/products/import', { method: 'POST', headers: admin, body: JSON.stringify({ rows: [{ code: 'RND-D', name: '회차 진열', category: '어패럴', plc: '81001', plcColors: '81001:BLACK' }] }) });
+  assert.ok((await fetch(base + '/api/display', { method: 'POST', headers: staff, body: JSON.stringify({ store: '회차진열점', items: [{ sku: '81001', status: 'shown' }] }) })).status < 300);
+  const evBefore = (await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).totalEvaluations;
+  const checks = (await (await fetch(base + '/api/admin/display', { headers: admin })).json()).totals.checks;
+  assert.ok(checks >= 1);
+  const nd = await (await fetch(base + '/api/admin/rounds/start', { method: 'POST', headers: admin, body: JSON.stringify({ title: '27SS 진열 조사', kind: '진열', confirm: '새 조사 시작' }) })).json();
+  assert.strictEqual(nd.kind, '진열');
+  assert.strictEqual((await live('진열')).id, nd.id);
+  assert.strictEqual((await (await fetch(base + '/api/admin/display', { headers: admin })).json()).totals.checks, 0); // 새 회차는 비어서 시작
+  assert.strictEqual((await (await fetch(base + '/api/admin/display?round=' + d0.id, { headers: admin })).json()).totals.checks, checks); // 지난 회차 보관본
+  assert.strictEqual((await (await fetch(base + '/api/admin/summary', { headers: admin })).json()).totalEvaluations, evBefore); // 고객 반응은 그대로
+  assert.strictEqual((await fetch(base + '/api/admin/gifts?round=' + d0.id, { headers: admin })).status, 400); // 다른 탭 화면은 못 봄
+  assert.strictEqual((await fetch(base + '/api/admin/vmd-store?store=x&round=' + d0.id, { method: 'DELETE', headers: admin })).status, 400); // 보기 전용
+  assert.ok((await reps()).find((r) => r.id === d0.id).count >= 1); // 지난 회차 체크한 매장 수
+  // 사은품
+  const gBefore = (await (await fetch(base + '/api/admin/gifts', { headers: admin })).json()).count;
+  const ng = await (await fetch(base + '/api/admin/rounds/start', { method: 'POST', headers: admin, body: JSON.stringify({ title: '2027 사은품 니즈', kind: '사은품', confirm: '새 조사 시작' }) })).json();
+  assert.strictEqual((await (await fetch(base + '/api/admin/gifts', { headers: admin })).json()).count, 0);
+  assert.strictEqual((await (await fetch(base + '/api/admin/gifts?round=' + g0.id, { headers: admin })).json()).count, gBefore);
+  assert.strictEqual((await (await fetch(base + '/api/admin/display', { headers: admin })).json()).totals.checks, 0); // 진열 회차는 영향 없음
+  // 지난 회차 삭제 → 보관본도 사라짐
+  assert.strictEqual((await fetch(base + '/api/admin/reports/' + d0.id, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + '/api/admin/display?round=' + d0.id, { headers: admin })).status, 404);
+  assert.strictEqual((await fetch(base + '/api/admin/reports/' + ng.id, { method: 'DELETE', headers: admin })).status, 400); // 진행 중은 삭제 불가
+});

@@ -174,7 +174,9 @@ body.admin .live-dot { width: 8px; height: 8px; border-radius: 50%; background: 
 body.admin .rep-live { border-left: 4px solid #2e9d5b; }
 body.admin .round-warn { background: #fff6e0; color: #6b4a00; border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; font-size: 14px; line-height: 1.5; }
 body.admin .round-past-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #eef3ff; color: #1d3a7a; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; font-weight: 600; }
-body.admin #tabAnalysis.past .live-only, body.admin #tabAnalysis.past .ai-top .btn { display: none !important; }
+body.admin .past .live-only, body.admin .past .ai-top .btn { display: none !important; }
+body.admin .round-caret { font-size: 11px; opacity: .6; }
+body.admin .round-hint { margin: 4px 0 16px; }
 @media (prefers-color-scheme: dark) {
   body.admin .round-warn { background: #3a2f12; color: #f3dca0; }
   body.admin .round-past-banner { background: #1c2a4a; color: #c9d8ff; }

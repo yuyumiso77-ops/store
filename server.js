@@ -15,12 +15,25 @@ const IMG_DIR = path.join(DATA_DIR, 'images');
 const FILE_DIR = path.join(DATA_DIR, 'files'); // 관리자 전용 리포트 파일 (PPT·PDF·Word·엑셀)
 const FILE_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const FILE_MAX = 30 * 1024 * 1024;
-// 📊 리포트 회차: 조사마다 대시보드 링크·파일을 한 카드에 모음 (정기 조사 누적)
-const REPORT_KINDS = ['고객 반응', '사은품'];
-const ROUND_DIR = path.join(DATA_DIR, 'rounds'); // 지난 고객 반응 조사 회차 보관 (평가·상품·생산·판매·AI 요약)
+// 📊 조사 회차: 탭(종류)마다 따로 정기 조사 누적. 진행 중 회차 = 라이브 자료, 지난 회차 = rounds/<id>.json 보관본
+const ROUND_DIR = path.join(DATA_DIR, 'rounds');
+// keys: 보관(및 지난 회차 볼 때 바꿔 끼울) db 키 · reset: 새 조사 시작 때 비울 자료 · sum: 함께 보관할 AI 요약 키
+const ROUND_SPEC = {
+  '고객 반응': { keys: ['evaluations', 'products', 'production', 'sales'], reset: () => ({ evaluations: [] }), sum: (k) => k.startsWith('product:') },
+  '진열': { keys: ['displays', 'vmd', 'vmdAi', 'products', 'stock', 'sales', 'storeSizes', 'production'], reset: () => ({ displays: [], vmd: [], vmdAi: {} }), sum: (k) => k === 'display' },
+  '사은품': { keys: ['gifts', 'giftItems'], reset: () => ({ gifts: [] }), sum: (k) => k === 'gift' },
+};
+const REPORT_KINDS = Object.keys(ROUND_SPEC);
+// 지난 회차에서 볼 수 있는 화면 (GET만)
+const ROUND_READ = {
+  '고객 반응': [/^\/api\/admin\/summary$/, /^\/api\/admin\/products\/[\w-]+\/evaluations$/, /^\/api\/admin\/ai-summary\/product:[\w-]+$/, /^\/api\/admin\/evaluations\.csv$/, /^\/api\/admin\/store-progress$/, /^\/api\/admin\/store-answers$/],
+  '진열': [/^\/api\/admin\/display$/, /^\/api\/admin\/vmd$/, /^\/api\/admin\/display-analysis$/, /^\/api\/admin\/stock-analysis$/, /^\/api\/admin\/sell-review$/, /^\/api\/admin\/optimal-display(\.csv)?$/, /^\/api\/admin\/display-(matrix|summary)\.csv$/, /^\/api\/admin\/ai-summary\/display$/],
+  '사은품': [/^\/api\/admin\/gifts(\.csv)?$/, /^\/api\/admin\/ai-summary\/gift$/],
+};
 const REPORT_SEED = [
   { id: 'r26fw-sell', title: 'FJ 26FW 어패럴 판매 반응 조사', period: '2026.11', kind: '고객 반응', active: true, link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '상품 평가·진열 체크·디스플레이 사진 12월 2일 기준, 판매는 11월 22일까지' },
-  { id: 'r26-gift', title: 'FJ 2026 사은품 니즈 조사', period: '2026.11', kind: '사은품', link: 'https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr', note: '응답 50/54 매장, 12월 2일 기준' },
+  { id: 'r26fw-display', title: 'FJ 26FW 매장 진열 조사', period: '2026.11', kind: '진열', active: true, link: 'https://claude.ai/artifact/BHjZ8VMUfKmvwGHB7AYrBd', note: '진열 체크·디스플레이 사진 12월 2일 기준' },
+  { id: 'r26-gift', title: 'FJ 2026 사은품 니즈 조사', period: '2026.11', kind: '사은품', active: true, link: 'https://claude.ai/artifact/7JH4uJeJG3Hb2SgbY8rWmr', note: '응답 50/54 매장, 12월 2일 기준' },
 ];
 function reportInput(b) {
   const title = cleanText(b.title, 80), period = cleanText(b.period, 20), note = cleanText(b.note, 300);
@@ -29,9 +42,8 @@ function reportInput(b) {
   if (link && !/^https:\/\/[^\s"<>]+$/.test(link)) return { error: '대시보드 링크는 https:// 로 시작하는 주소여야 해요.' };
   return { title, period, note, link: link.slice(0, 300), kind: REPORT_KINDS.includes(b.kind) ? b.kind : '고객 반응' };
 }
-// 고객 반응 조사 회차: 진행 중 회차 = db.evaluations(라이브), 지난 회차 = rounds/<id>.json 보관본
 const ROUND_CACHE = new Map();
-const activeRound = () => db.reports.find((r) => r.kind === '고객 반응' && r.active) || null;
+const activeRound = (kind = '고객 반응') => db.reports.find((r) => r.kind === kind && r.active) || null;
 function roundArchive(id) {
   if (ROUND_CACHE.has(id)) return ROUND_CACHE.get(id);
   let a = null;
@@ -41,33 +53,51 @@ function roundArchive(id) {
 }
 function saveRoundArchive(id, a) {
   fs.mkdirSync(ROUND_DIR, { recursive: true });
-  fs.writeFileSync(path.join(ROUND_DIR, id + '.json'), JSON.stringify(a));
-  ROUND_CACHE.set(id, a);
+  const text = JSON.stringify(a);
+  fs.writeFileSync(path.join(ROUND_DIR, id + '.json'), text);
+  ROUND_CACHE.set(id, JSON.parse(text)); // 라이브 자료와 참조를 나누지 않도록 사본으로
 }
-// 지난 회차를 잠깐 라이브 자리에 올려 두고 동기 함수 실행 (끝나면 바로 원래대로)
-const ROUND_KEYS = ['evaluations', 'products', 'production', 'sales', 'summaries'];
-function withRound(a, fn) {
-  const keep = Object.fromEntries(ROUND_KEYS.map((k) => [k, db[k]]));
-  Object.assign(db, { evaluations: a.evaluations || [], products: a.products || [], production: a.production || null, sales: a.sales || null, summaries: { ...db.summaries, ...(a.summaries || {}) } });
-  try { return fn(); } finally { Object.assign(db, keep); }
+// 지난 회차를 잠깐 라이브 자리에 올려 두기 → 되돌리는 함수 반환 (동기 처리 안에서만 사용)
+function swapRound(kind, a) {
+  const keys = [...ROUND_SPEC[kind].keys, 'summaries'];
+  const keep = Object.fromEntries(keys.map((k) => [k, db[k]]));
+  ROUND_SPEC[kind].keys.forEach((k) => { if (k in a) db[k] = a[k]; else { const r = ROUND_SPEC[kind].reset(); if (k in r) db[k] = r[k]; } });
+  db.summaries = { ...db.summaries, ...(a.summaries || {}) };
+  return () => Object.assign(db, keep);
 }
-function startRound(v) {
-  const cur = activeRound();
+function withRound(a, fn, kind = '고객 반응') {
+  const restore = swapRound(kind, a);
+  try { return fn(); } finally { restore(); }
+}
+function startRound(v, kind = '고객 반응') {
+  const spec = ROUND_SPEC[kind];
+  const cur = activeRound(kind);
   if (cur) {
-    const summaries = Object.fromEntries(Object.entries(db.summaries).filter(([k]) => k.startsWith('product:')));
-    saveRoundArchive(cur.id, { savedAt: new Date().toISOString(), evaluations: db.evaluations, products: db.products, production: db.production, sales: db.sales, summaries });
+    const summaries = Object.fromEntries(Object.entries(db.summaries).filter(([k]) => spec.sum(k)));
+    const a = { savedAt: new Date().toISOString(), summaries, ...Object.fromEntries(spec.keys.map((k) => [k, db[k] === undefined ? null : db[k]])) };
+    if (kind === '고객 반응') a.storeProgress = storeProgress(); // 그 회차 끝날 때의 매장 참여 현황
+    saveRoundArchive(cur.id, a);
     cur.active = false; cur.closedAt = new Date().toISOString();
-    db.evaluations = [];
+    Object.assign(db, spec.reset());
     Object.keys(summaries).forEach((k) => delete db.summaries[k]);
   }
-  const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, kind: '고객 반응', active: true, at: new Date().toISOString() };
+  const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, kind, active: true, at: new Date().toISOString() };
   db.reports.push(r);
   saveDb();
   return r;
 }
+// 회차별 건수: 고객 반응 = 평가 수, 진열 = 체크한 매장 수, 사은품 = 응답 매장 수
+function roundCount(kind, src) {
+  if (kind === '고객 반응') return (src.evaluations || []).length;
+  if (kind === '진열') return new Set([...(src.displays || []).map((d) => storeKey(d.store)), ...(src.vmd || []).map((d) => storeKey(d.store))]).size;
+  return (src.gifts || []).length;
+}
 function reportsView() {
   const files = (id) => db.files.filter((f) => (f.report || '') === id).sort((x, y) => String(y.at).localeCompare(String(x.at)));
-  const reports = db.reports.slice().sort((x, y) => (y.active ? 1 : 0) - (x.active ? 1 : 0) || String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => ({ ...r, files: files(r.id), evals: r.active ? db.evaluations.length : r.kind === '고객 반응' ? ((roundArchive(r.id) || {}).evaluations || []).length : null }));
+  const reports = db.reports.slice().sort((x, y) => (y.active ? 1 : 0) - (x.active ? 1 : 0) || String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => {
+    const count = roundCount(r.kind, r.active ? db : roundArchive(r.id) || {});
+    return { ...r, files: files(r.id), count, evals: r.kind === '고객 반응' ? count : null };
+  });
   return { kinds: REPORT_KINDS, reports, loose: files('') };
 }
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -134,7 +164,13 @@ function loadDb() {
 const db = loadDb();
 if (!db.reports) { db.reports = REPORT_SEED.map((r) => ({ ...r, at: new Date().toISOString() })); }
 db.reports.forEach((r) => { if (!REPORT_KINDS.includes(r.kind)) r.kind = r.id === 'r26-gift' ? '사은품' : '고객 반응'; });
-if (!db.reports.some((r) => r.kind === '고객 반응' && r.active)) { const c = db.reports.filter((r) => r.kind === '고객 반응' && !fs.existsSync(path.join(ROUND_DIR, r.id + '.json'))).pop(); if (c) c.active = true; }
+// 종류마다 진행 중 회차 하나: 없으면 보관본 없는 최근 회차, 그것도 없으면 기본 회차
+for (const kind of REPORT_KINDS) {
+  if (db.reports.some((r) => r.kind === kind && r.active)) continue;
+  const c = db.reports.filter((r) => r.kind === kind && !fs.existsSync(path.join(ROUND_DIR, r.id + '.json'))).pop();
+  if (c) c.active = true;
+  else { const seed = REPORT_SEED.find((r) => r.kind === kind && !db.reports.some((x) => x.id === r.id)); if (seed) db.reports.push({ ...seed, at: new Date().toISOString() }); }
+}
 let DB_VER = 0; // 저장할 때마다 올라감 → 무거운 집계(summary) 재사용 판단
 function saveDb() {
   DB_VER++;
@@ -1518,29 +1554,30 @@ async function handle(req, res) {
   // 관리자
   if (p === '/admin' || p.startsWith('/api/admin/')) {
     if (!guard(req, res, 'admin')) return;
-    // 지난 고객 반응 회차 보기: ?round=<id>
+    // 지난 조사 회차 보기: ?round=<id> (고객 반응·진열·사은품 각각)
     const rq = url.searchParams.get('round');
-    const cur = activeRound();
-    if (rq && !(cur && cur.id === rq) && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports')) {
-      const rr = db.reports.find((r) => r.id === rq && r.kind === '고객 반응');
-      const a = rr && roundArchive(rq);
-      if (!a) return send(res, 404, { error: '지난 조사 회차 자료가 없어요.' });
-      if (m === 'GET' && p === '/api/admin/summary') return send(res, 200, { ...withRound(a, computeSummary), round: { id: rr.id, title: rr.title, archived: true } });
-      const dv = p.match(/^\/api\/admin\/evaluations\/([\w-]+)$/);
-      if (m === 'DELETE' && dv) {
-        const before = a.evaluations.length;
-        a.evaluations = a.evaluations.filter((e) => e.id !== dv[1]);
-        if (a.evaluations.length === before) return send(res, 404, { error: '평가가 없습니다.' });
-        saveRoundArchive(rq, a);
-        return send(res, 200, { ok: true });
-      }
-      const readOnly = m === 'GET' && (/^\/api\/admin\/products\/[\w-]+\/evaluations$/.test(p) || /^\/api\/admin\/ai-summary\/product:[\w-]+$/.test(p) || p === '/api/admin/evaluations.csv');
-      if (!readOnly) return send(res, 400, { error: '지난 조사 회차는 보기·평가 삭제만 할 수 있어요.' });
-      // 동기 처리 라우트만: 응답을 보내는 순간 원래 자료로 되돌림
-      const keep = Object.fromEntries(ROUND_KEYS.map((k) => [k, db[k]]));
-      Object.assign(db, { evaluations: a.evaluations || [], products: a.products || [], production: a.production || null, sales: a.sales || null, summaries: { ...db.summaries, ...(a.summaries || {}) } });
-      const end = res.end.bind(res);
-      res.end = (...x) => { Object.assign(db, keep); return end(...x); };
+    if (rq && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports') && p !== '/api/admin/rounds/start') {
+      const rr = db.reports.find((r) => r.id === rq);
+      if (rr && !rr.active) {
+        const a = roundArchive(rq);
+        if (!a) return send(res, 404, { error: '지난 조사 회차 자료가 없어요.' });
+        const kind = rr.kind, info = { id: rr.id, title: rr.title, kind, archived: true };
+        if (m === 'GET' && p === '/api/admin/summary' && kind === '고객 반응') return send(res, 200, { ...withRound(a, computeSummary, kind), round: info });
+        if (m === 'GET' && p === '/api/admin/store-progress' && a.storeProgress) return send(res, 200, { ...a.storeProgress, round: info });
+        const dv = p.match(/^\/api\/admin\/evaluations\/([\w-]+)$/);
+        if (m === 'DELETE' && dv && kind === '고객 반응') {
+          const before = a.evaluations.length;
+          a.evaluations = a.evaluations.filter((e) => e.id !== dv[1]);
+          if (a.evaluations.length === before) return send(res, 404, { error: '평가가 없습니다.' });
+          saveRoundArchive(rq, a);
+          return send(res, 200, { ok: true });
+        }
+        if (!(m === 'GET' && ROUND_READ[kind].some((re) => re.test(p)))) return send(res, 400, { error: kind === '고객 반응' ? '지난 조사 회차는 보기·평가 삭제만 할 수 있어요.' : '지난 조사 회차는 보기만 할 수 있어요.' });
+        // 동기 처리 라우트만: 응답을 보내는 순간 원래 자료로 되돌림
+        const restore = swapRound(kind, a);
+        const end = res.end.bind(res);
+        res.end = (...x) => { restore(); return end(...x); };
+      } else if (!rr) return send(res, 404, { error: '지난 조사 회차 자료가 없어요.' });
     }
 
     if (m === 'GET' && p === '/admin') return serveStatic(res, 'admin.html');
@@ -1584,15 +1621,15 @@ async function handle(req, res) {
     if (m === 'GET' && p === '/api/admin/reports') return send(res, 200, reportsView());
     if (m === 'POST' && p === '/api/admin/rounds/start') {
       const b = await readBody(req);
-      const v = reportInput({ ...b, kind: '고객 반응' });
+      const v = reportInput(b);
       if (v.error) return send(res, 400, v);
       if (cleanText(b.confirm, 20) !== '새 조사 시작') return send(res, 400, { error: '확인 문구가 맞지 않아요.' });
-      return send(res, 201, startRound(v));
+      return send(res, 201, startRound(v, v.kind));
     }
     if (m === 'POST' && p === '/api/admin/reports') {
       const v = reportInput(await readBody(req));
       if (v.error) return send(res, 400, v);
-      if (v.kind === '고객 반응') return send(res, 400, { error: '고객 반응 조사는 "새 조사 시작"으로 만들어 주세요.' });
+      if (ROUND_SPEC[v.kind]) return send(res, 400, { error: '조사 회차는 각 탭의 "새 조사 시작"으로 만들어 주세요.' });
       const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, at: new Date().toISOString() };
       db.reports.push(r); saveDb();
       return send(res, 201, r);
@@ -1609,6 +1646,8 @@ async function handle(req, res) {
       }
       if (m === 'DELETE') {
         if (r.active) return send(res, 400, { error: '진행 중인 조사는 삭제할 수 없어요. 새 조사를 시작한 뒤 지울 수 있어요.' });
+        const a = roundArchive(r.id);
+        if (a && Array.isArray(a.vmd)) { const live = new Set(db.vmd.map((v) => v.file)); a.vmd.forEach((v) => { if (!live.has(v.file)) fs.rmSync(path.join(IMG_DIR, v.file), { force: true }); }); } // 지난 진열 회차 사진
         fs.rmSync(path.join(ROUND_DIR, r.id + '.json'), { force: true }); ROUND_CACHE.delete(r.id);
         db.files.filter((f) => f.report === r.id).forEach((f) => fs.rmSync(path.join(FILE_DIR, f.id + '.' + f.ext), { force: true }));
         db.files = db.files.filter((f) => f.report !== r.id);
