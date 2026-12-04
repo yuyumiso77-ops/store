@@ -914,6 +914,7 @@ function repCard(r, o) {
       el('div', {}, el('div', { class: 'rep-meta' }, tags.map((t) => el('span', { class: 'tag' }, t))), el('h2', { class: 'rep-title' }, r.title), r.note ? el('p', { class: 'hint', style: 'margin:2px 0 0' }, r.note) : null),
       el('div', { class: 'actions' },
         r.link ? el('a', { class: 'btn accent', href: r.link, target: '_blank', rel: 'noopener', title: '유관부서 공유용 리포트 (claude.ai)' }, '📊 대시보드 열기') : null,
+        ...(o.extra || []),
         el('button', { type: 'button', class: 'btn', onclick: o.edit }, '수정'),
         o.remove ? el('button', { type: 'button', class: 'btn danger', onclick: o.remove }, '삭제') : null)),
     ...(r.files.length ? r.files.map((f) => fileRow(f, o.reload)) : [el('p', { class: 'hint', style: 'margin:8px 0 0' }, '아직 올린 파일이 없어요. 분석 PPT·PDF 등을 올려 두면 회차별로 모아 볼 수 있어요.')]),
@@ -978,8 +979,18 @@ async function roundNav(tab, reloadData = true) {
   if (!open) { $p('RoundCard').replaceChildren(); return; }
   const reload = () => roundNav(tab, false);
   $p('RoundCard').replaceChildren(...[
-    RSEL[tab] ? el('div', { class: 'round-past-banner' }, el('span', {}, `🗂️ 지난 조사 회차 "${cur.title}"를 보고 있어요. ${tab === 'analysis' ? '분석 보기와 잘못된 평가 삭제만' : tab === 'stores' ? '그 회차가 끝날 때의 참여 현황을 보기만' : '보기만'} 할 수 있어요.`), el('button', { type: 'button', class: 'btn', onclick: () => pick('') }, '진행 중 회차로')) : null,
-    repCard(cur, { reload, edit: () => repForm($p('RoundForm'), '회차 정보 수정', cur, async (b) => { await putReport(cur)(b); reload(); }), remove: cur.active || !T.start ? null : delReport(cur, () => pick('')) })].filter(Boolean));
+    RSEL[tab] ? el('div', { class: 'round-past-banner' }, el('span', {}, `🗂️ 지난 조사 회차 "${cur.title}"를 보고 있어요. ${tab === 'analysis' ? '분석 보기와 잘못된 평가 삭제만' : tab === 'stores' ? '그 회차가 끝날 때의 참여 현황을 보기만' : '보기만'} 할 수 있어요.`), live ? el('button', { type: 'button', class: 'btn', onclick: () => pick('') }, '진행 중 회차로') : null) : null,
+    repCard(cur, { reload, extra: !T.start ? [] : cur.active
+      ? [el('button', { type: 'button', class: 'btn accent', onclick: async () => {
+          const typed = prompt(`"${cur.title}" 조사를 완료할까요?\n지금까지 받은 ${COUNT_LBL[T.kind](cur.count)}은 완료 칸에 그대로 보관되고, 매장에서는 새 조사를 시작할 때까지 ${T.kind === '고객 반응' ? '상품 평가' : T.kind === '진열' ? '진열 체크·사진 올리기' : '사은품 의견'}를 입력할 수 없어요. (완료 칸에서 '다시 진행'으로 되돌릴 수 있어요)\n\n계속하려면 "조사 완료"를 그대로 입력하세요.`);
+          if (typed === null) return;
+          try { await api('/api/admin/rounds/close', { method: 'POST', body: JSON.stringify({ kind: T.kind, confirm: typed.trim() }) }); RSEL[tab] = cur.id; ROPEN[tab] = true; roundNav(tab); } catch (ex) { alert(ex.message); }
+        } }, '✓ 조사 완료')]
+      : live ? [] : [el('button', { type: 'button', class: 'btn', onclick: async () => {
+          if (!confirm(`"${cur.title}" 조사를 다시 진행할까요?\n완료 칸에서 진행 중 칸으로 옮겨지고, 매장에서 다시 입력할 수 있어요.`)) return;
+          try { await api('/api/admin/rounds/reopen', { method: 'POST', body: JSON.stringify({ id: cur.id }) }); RSEL[tab] = ''; ROPEN[tab] = true; roundNav(tab); } catch (ex) { alert(ex.message); }
+        } }, '↩ 다시 진행')],
+      edit: () => repForm($p('RoundForm'), '회차 정보 수정', cur, async (b) => { await putReport(cur)(b); reload(); }), remove: cur.active || !T.start ? null : delReport(cur, () => pick('')) })].filter(Boolean));
   if (reloadData) T.load();
 }
 

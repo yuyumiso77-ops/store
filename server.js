@@ -69,7 +69,8 @@ function withRound(a, fn, kind = '고객 반응') {
   const restore = swapRound(kind, a);
   try { return fn(); } finally { restore(); }
 }
-function startRound(v, kind = '고객 반응') {
+// 진행 중 회차 마감: 자료를 보관본으로 옮기고 라이브 자료를 비움 (저장은 부른 쪽에서)
+function archiveActive(kind) {
   const spec = ROUND_SPEC[kind];
   const cur = activeRound(kind);
   if (cur) {
@@ -81,6 +82,10 @@ function startRound(v, kind = '고객 반응') {
     Object.assign(db, spec.reset());
     Object.keys(summaries).forEach((k) => delete db.summaries[k]);
   }
+  return cur;
+}
+function startRound(v, kind = '고객 반응') {
+  archiveActive(kind);
   const r = { id: 'r' + crypto.randomUUID().slice(0, 10), ...v, kind, active: true, at: new Date().toISOString() };
   db.reports.push(r);
   saveDb();
@@ -92,6 +97,27 @@ function roundCount(kind, src) {
   if (kind === '진열') return new Set([...(src.displays || []).map((d) => storeKey(d.store)), ...(src.vmd || []).map((d) => storeKey(d.store))]).size;
   return (src.gifts || []).length;
 }
+// 조사 완료: 새 회차 없이 마감 → 매장 입력은 새 조사를 시작할 때까지 막힘
+function closeRound(kind) {
+  const cur = archiveActive(kind);
+  if (cur) saveDb();
+  return cur;
+}
+// 완료한 회차를 다시 진행: 보관본의 매장 입력 자료를 되돌림 (그 종류에 진행 중 회차가 없을 때만)
+function reopenRound(r) {
+  if (activeRound(r.kind)) return { error: `진행 중인 ${r.kind} 조사가 있어요. 그 조사를 완료한 뒤 다시 진행할 수 있어요.` };
+  const a = roundArchive(r.id);
+  if (!a) return { error: '이 회차의 보관 자료가 없어요.' };
+  const reset = ROUND_SPEC[r.kind].reset();
+  Object.keys(reset).forEach((k) => { db[k] = a[k] == null ? reset[k] : a[k]; });
+  Object.assign(db.summaries, a.summaries || {});
+  r.active = true; delete r.closedAt;
+  saveDb();
+  fs.rmSync(path.join(ROUND_DIR, r.id + '.json'), { force: true }); ROUND_CACHE.delete(r.id);
+  return r;
+}
+const CLOSED_MSG = { '고객 반응': '지금은 진행 중인 상품 평가 조사가 없어요. 본사에서 새 조사를 시작하면 다시 입력할 수 있어요.', '진열': '지금은 진행 중인 진열 조사가 없어요. 본사에서 새 조사를 시작하면 다시 입력할 수 있어요.', '사은품': '지금은 진행 중인 사은품 조사가 없어요. 본사에서 새 조사를 시작하면 다시 입력할 수 있어요.' };
+const roundClosed = (res, kind) => (activeRound(kind) ? false : (send(res, 409, { error: CLOSED_MSG[kind] }), true));
 function reportsView() {
   const files = (id) => db.files.filter((f) => (f.report || '') === id).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const reports = db.reports.slice().sort((x, y) => (y.active ? 1 : 0) - (x.active ? 1 : 0) || String(y.period).localeCompare(String(x.period)) || String(y.at).localeCompare(String(x.at))).map((r) => {
@@ -1556,7 +1582,7 @@ async function handle(req, res) {
     if (!guard(req, res, 'admin')) return;
     // 지난 조사 회차 보기: ?round=<id> (고객 반응·진열·사은품 각각)
     const rq = url.searchParams.get('round');
-    if (rq && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports') && p !== '/api/admin/rounds/start') {
+    if (rq && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports') && !p.startsWith('/api/admin/rounds/')) {
       const rr = db.reports.find((r) => r.id === rq);
       if (rr && !rr.active) {
         const a = roundArchive(rq);
@@ -1625,6 +1651,21 @@ async function handle(req, res) {
       if (v.error) return send(res, 400, v);
       if (cleanText(b.confirm, 20) !== '새 조사 시작') return send(res, 400, { error: '확인 문구가 맞지 않아요.' });
       return send(res, 201, startRound(v, v.kind));
+    }
+    if (m === 'POST' && p === '/api/admin/rounds/close') {
+      const b = await readBody(req);
+      const kind = REPORT_KINDS.includes(b.kind) ? b.kind : '';
+      if (!kind) return send(res, 400, { error: '조사 종류가 올바르지 않아요.' });
+      if (cleanText(b.confirm, 20) !== '조사 완료') return send(res, 400, { error: '확인 문구가 맞지 않아요.' });
+      const r = closeRound(kind);
+      return r ? send(res, 200, r) : send(res, 400, { error: '진행 중인 조사가 없어요.' });
+    }
+    if (m === 'POST' && p === '/api/admin/rounds/reopen') {
+      const b = await readBody(req);
+      const r = db.reports.find((x) => x.id === b.id && !x.active);
+      if (!r) return send(res, 404, { error: '완료한 조사 회차가 없어요.' });
+      const out = reopenRound(r);
+      return send(res, out.error ? 400 : 200, out);
     }
     if (m === 'POST' && p === '/api/admin/reports') {
       const v = reportInput(await readBody(req));
@@ -2150,6 +2191,7 @@ async function handle(req, res) {
     return send(res, 200, mine);
   }
   if (m === 'POST' && p === '/api/display') {
+    if (roundClosed(res, '진열')) return;
     const b = await readBody(req, 256 * 1024);
     const store = cleanText(b.store, 30);
     if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
@@ -2203,7 +2245,7 @@ async function handle(req, res) {
     const c = vmdDashboard().stores.find((x) => storeKey(x.name) === storeKey(store));
     return send(res, 200, c ? { name: c.name, count: c.count, last: c.last, metrics: { tier: c.metrics.tier, py: c.metrics.py, recSku: c.metrics.recSku, displayRate: c.metrics.displayRate, toHang: c.metrics.toHang, toRemove: c.metrics.toRemove }, ai: c.ai } : null);
   }
-  if (m === 'POST' && p === '/api/vmd') return vmdUpload(req, res, url);
+  if (m === 'POST' && p === '/api/vmd') return roundClosed(res, '진열') ? undefined : vmdUpload(req, res, url);
   const vd = p.match(/^\/api\/vmd\/([\w-]+)$/);
   if (m === 'DELETE' && vd) {
     const store = cleanText(url.searchParams.get('store'), 30);
@@ -2221,6 +2263,7 @@ async function handle(req, res) {
     return send(res, 200, (k && db.gifts.find((e) => storeKey(e.store) === k)) || null);
   }
   if (m === 'POST' && p === '/api/gifts') {
+    if (roundClosed(res, '사은품')) return;
     const b = await readBody(req);
     const store = cleanText(b.store, 30);
     if (!store) return send(res, 400, { error: '매장을 먼저 선택해 주세요.' });
@@ -2261,6 +2304,7 @@ async function handle(req, res) {
 
   // 평가 저장: 같은 매장 + 같은 상품이면 덮어씀
   if (m === 'POST' && p === '/api/evaluations') {
+    if (roundClosed(res, '고객 반응')) return;
     const b = await readBody(req);
     const product = db.products.find((x) => x.id === b.productId && x.active);
     if (!product) return send(res, 400, { error: '상품을 선택해 주세요.' });

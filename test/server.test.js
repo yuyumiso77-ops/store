@@ -848,3 +848,21 @@ test('조사 회차: 진열·사은품도 탭마다 따로 새 조사 시작 →
   assert.strictEqual((await fetch(base + '/api/admin/display?round=' + d0.id, { headers: admin })).status, 404);
   assert.strictEqual((await fetch(base + '/api/admin/reports/' + ng.id, { method: 'DELETE', headers: admin })).status, 400); // 진행 중은 삭제 불가
 });
+
+test('조사 완료: 새 조사 없이 마감 → 매장 입력 막힘 → 다시 진행하면 되돌아옴', async () => {
+  const reps = async () => (await (await fetch(base + '/api/admin/reports', { headers: admin })).json()).reports;
+  const g = (await reps()).find((r) => r.kind === '사은품' && r.active);
+  const before = (await (await fetch(base + '/api/admin/gifts', { headers: admin })).json()).count;
+  const close = (b) => fetch(base + '/api/admin/rounds/close', { method: 'POST', headers: admin, body: JSON.stringify(b) });
+  assert.strictEqual((await close({ kind: '사은품' })).status, 400); // 확인 문구
+  assert.strictEqual((await close({ kind: '사은품', confirm: '조사 완료' })).status, 200);
+  assert.ok(!(await reps()).some((r) => r.kind === '사은품' && r.active));
+  assert.strictEqual((await close({ kind: '사은품', confirm: '조사 완료' })).status, 400); // 이미 완료
+  assert.strictEqual((await (await fetch(base + '/api/admin/gifts?round=' + g.id, { headers: admin })).json()).count, before);
+  assert.strictEqual((await fetch(base + '/api/gifts', { method: 'POST', headers: staff, body: JSON.stringify({ store: '완료점' }) })).status, 409); // 매장 입력 막힘
+  assert.ok((await (await fetch(base + '/api/evaluations', { method: 'POST', headers: staff, body: '{}' })).status) !== 409); // 다른 조사는 그대로
+  const re = await fetch(base + '/api/admin/rounds/reopen', { method: 'POST', headers: admin, body: JSON.stringify({ id: g.id }) });
+  assert.strictEqual(re.status, 200);
+  assert.strictEqual((await (await fetch(base + '/api/admin/gifts', { headers: admin })).json()).count, before);
+  assert.ok((await reps()).find((r) => r.id === g.id).active);
+});
