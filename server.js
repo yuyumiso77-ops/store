@@ -12,6 +12,9 @@ const STAFF_PASSWORD = process.env.STAFF_PASSWORD || ''; // 비워두면 기록 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const IMG_DIR = path.join(DATA_DIR, 'images');
+const FILE_DIR = path.join(DATA_DIR, 'files'); // 관리자 전용 리포트 파일 (PPT·PDF·Word·엑셀)
+const FILE_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+const FILE_MAX = 30 * 1024 * 1024;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // 선택지 (화면과 공유) — 골프웨어 매장용
@@ -68,9 +71,9 @@ const OPTIONS = {
 function loadDb() {
   try {
     const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null, vmd: d.vmd || [], vmdAi: d.vmdAi || {} };
+    return { ...d, products: d.products || [], evaluations: d.evaluations || [], ztec: d.ztec || [], gifts: d.gifts || [], giftItems: d.giftItems, summaries: d.summaries || {}, displays: d.displays || [], stores: d.stores || [], stock: d.stock || null, sales: d.sales || null, storeSizes: d.storeSizes || null, production: d.production || null, vmd: d.vmd || [], vmdAi: d.vmdAi || {}, files: d.files || [] };
   } catch {
-    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [], vmd: [], vmdAi: {} };
+    return { products: [], evaluations: [], ztec: [], gifts: [], summaries: {}, displays: [], stores: [], vmd: [], vmdAi: {}, files: [] };
   }
 }
 const db = loadDb();
@@ -1495,6 +1498,39 @@ async function handle(req, res) {
     // ---- 진열 현황 ----
     if (m === 'GET' && p === '/api/admin/display') return send(res, 200, displayReport());
     // 📷 매장 디스플레이 대시보드
+    // ---- 리포트 파일 (관리자만 올리고 받음) ----
+    if (m === 'GET' && p === '/api/admin/files') return send(res, 200, db.files.slice().sort((x, y) => String(y.at).localeCompare(String(x.at))));
+    if (m === 'POST' && p === '/api/admin/files') {
+      const name = cleanText(url.searchParams.get('name'), 120).replace(/[\\/:*?"<>|]/g, '_');
+      const ext = (name.match(/\.(\w+)$/) || [])[1];
+      if (!name || !FILE_TYPES[(ext || '').toLowerCase()]) return send(res, 400, { error: 'PPT·PDF·Word·엑셀 파일(.pptx .pdf .docx .xlsx)만 올릴 수 있어요.' });
+      let buf;
+      try { buf = await readRaw(req, FILE_MAX); } catch { return send(res, 400, { error: '파일이 너무 커요 (30MB까지).' }); }
+      if (!buf.length) return send(res, 400, { error: '빈 파일이에요.' });
+      fs.mkdirSync(FILE_DIR, { recursive: true });
+      const f = { id: crypto.randomUUID().slice(0, 12), name, ext: ext.toLowerCase(), size: buf.length, at: new Date().toISOString() };
+      fs.writeFileSync(path.join(FILE_DIR, f.id + '.' + f.ext), buf);
+      db.files.push(f);
+      saveDb();
+      return send(res, 201, f);
+    }
+    const afm = p.match(/^\/api\/admin\/files\/([\w-]+)$/);
+    if (afm) {
+      const f = db.files.find((x) => x.id === afm[1]);
+      if (!f) return send(res, 404, { error: '파일이 없어요.' });
+      const fp = path.join(FILE_DIR, f.id + '.' + f.ext);
+      if (m === 'GET') {
+        if (!fs.existsSync(fp)) return send(res, 404, { error: '파일이 서버에 없어요. 다시 올려 주세요.' });
+        res.writeHead(200, { 'Content-Type': FILE_TYPES[f.ext], 'Content-Length': fs.statSync(fp).size, 'Content-Disposition': `attachment; filename="report.${f.ext}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' });
+        return fs.createReadStream(fp).pipe(res);
+      }
+      if (m === 'DELETE') {
+        fs.rmSync(fp, { force: true });
+        db.files = db.files.filter((x) => x !== f);
+        saveDb();
+        return send(res, 200, { ok: true });
+      }
+    }
     if (m === 'GET' && p === '/api/admin/vmd') return send(res, 200, vmdDashboard());
     if (m === 'POST' && p === '/api/admin/vmd') return vmdUpload(req, res, url); // 본사가 직접 올리기
     const avd = p.match(/^\/api\/admin\/vmd\/([\w-]+)$/);

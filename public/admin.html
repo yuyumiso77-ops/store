@@ -139,6 +139,7 @@
       <a class="btn" href="/api/admin/evaluations.csv">CSV 내려받기</a>
     </div>
   </div>
+  <div id="repFiles"></div>
 
   <div class="card">
     <div class="stats" id="stats"></div>
@@ -827,6 +828,42 @@ function setTab(t) {
   if (tab === 'display') loadDisplayTab();
   if (tab === 'stores') loadStoresTab();
   if (tab === 'gift') loadGiftTab();
+  if (tab === 'analysis') loadFiles();
+}
+
+// ---- 📁 리포트 파일 (PPT·PDF·Word·엑셀, 관리자만 받기) ----
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
+const FILE_ICON = { pptx: '📊', pdf: '📄', docx: '📝', xlsx: '📗' };
+async function loadFiles() {
+  const box = $('repFiles');
+  let list = [];
+  try { list = await api('/api/admin/files'); } catch (ex) { box.replaceChildren(el('p', { class: 'hint' }, ex.message)); return; }
+  const status = el('span', { class: 'hint' });
+  const input = el('input', { type: 'file', accept: '.pptx,.pdf,.docx,.xlsx', hidden: true });
+  input.addEventListener('change', async () => {
+    const f = input.files[0]; if (!f) return;
+    status.textContent = `올리는 중… ${f.name}`;
+    try {
+      const r = await fetch('/api/admin/files?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || '올리기 실패');
+      loadFiles();
+    } catch (ex) { status.textContent = ''; alert(ex.message); }
+  });
+  const rows = list.map((f) => {
+    const href = '/api/admin/files/' + f.id;
+    return el('div', { class: 'file-row' },
+      el('span', { class: 'file-ic' }, FILE_ICON[f.ext] || '📁'),
+      el('div', { class: 'file-info' }, el('a', { href, download: f.name }, f.name), el('span', { class: 'hint' }, `${fmtSize(f.size)} · ${String(f.at).slice(0, 10)}`)),
+      el('a', { class: 'btn', href, download: f.name }, '받기'),
+      el('button', { type: 'button', class: 'btn', onclick: async (e) => { const url = location.origin + href; try { await navigator.clipboard.writeText(url); e.target.textContent = '복사됨'; } catch { prompt('링크를 복사하세요', url); } } }, '링크 복사'),
+      el('button', { type: 'button', class: 'btn danger', onclick: async () => { if (!confirm(`"${f.name}" 파일을 삭제할까요?`)) return; try { await api(href, { method: 'DELETE' }); loadFiles(); } catch (ex) { alert(ex.message); } } }, '삭제'));
+  });
+  box.replaceChildren(fold('repFiles', '📁 리포트 파일', `${list.length}개 · 관리자 비밀번호로만 받을 수 있어요`, [
+    el('p', { class: 'hint' }, '유관부서 공유용 PPT·PDF·Word·엑셀 파일을 여기 올려 두고 받을 수 있어요. 링크도 관리자 로그인이 있어야 열려요. (30MB까지)'),
+    ...(rows.length ? rows : [el('p', { class: 'hint' }, '아직 올린 파일이 없어요.')]),
+    el('div', { class: 'file-up' }, el('button', { type: 'button', class: 'btn accent', onclick: () => input.click() }, '+ 파일 올리기'), status, input),
+  ], true));
 }
 
 // ---- 📷 매장 디스플레이 대시보드 ----

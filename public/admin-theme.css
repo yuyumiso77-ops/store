@@ -147,3 +147,11 @@ body.admin .vact ol { margin: 4px 0 0; padding-left: 18px; line-height: 1.55; }
 .vlb-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; color: #fff; font-size: .85rem; }
 .vlb-btns { display: flex; gap: 6px; }
 @media (max-width: 640px) { body.admin .vstores { grid-template-columns: 1fr; } body.admin .vstrip { grid-template-columns: repeat(4, 1fr); } }
+
+/* 📁 리포트 파일 */
+body.admin #repFiles .fold { margin-top: 12px; }
+body.admin .file-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line, #eee); flex-wrap: wrap; }
+body.admin .file-ic { font-size: 20px; }
+body.admin .file-info { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; }
+body.admin .file-info a { font-weight: 600; word-break: break-all; }
+body.admin .file-up { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }

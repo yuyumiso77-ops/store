@@ -762,3 +762,22 @@ test('상품 등록 → 직원 평가(수정 포함) → 집계 → CSV', async 
   assert.deepStrictEqual((await (await fetch(base + '/api/options', { headers: staff })).json()).products, []);
   assert.strictEqual((await post({ reaction: 5, display: 'shown', sales: 'good', pros: ['디자인'], sellReasons: ['선물 수요'] })).status, 400); // 조사 중지된 상품
 });
+
+test('리포트 파일: 관리자만 올리고 받고 삭제', async () => {
+  const body = Buffer.from('PK\x03\x04 fake pptx');
+  const up = (name, h = admin) => fetch(base + '/api/admin/files?name=' + encodeURIComponent(name), { method: 'POST', headers: { ...h, 'Content-Type': 'application/octet-stream' }, body });
+  assert.strictEqual((await up('리포트.pptx', staff)).status, 401); // 직원은 못 올림
+  assert.strictEqual((await up('virus.exe')).status, 400); // 허용 형식만
+  const r = await up('FJ 26FW 리포트.pptx');
+  assert.strictEqual(r.status, 201);
+  const f = await r.json();
+  const list = await (await fetch(base + '/api/admin/files', { headers: admin })).json();
+  assert.ok(list.some((x) => x.id === f.id && x.name === 'FJ 26FW 리포트.pptx'));
+  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: staff })).status, 401);
+  const dl = await fetch(base + '/api/admin/files/' + f.id, { headers: admin });
+  assert.strictEqual(dl.status, 200);
+  assert.match(dl.headers.get('content-disposition'), /filename\*=UTF-8''FJ%2026FW/);
+  assert.deepStrictEqual(Buffer.from(await dl.arrayBuffer()), body);
+  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { method: 'DELETE', headers: admin })).status, 200);
+  assert.strictEqual((await fetch(base + '/api/admin/files/' + f.id, { headers: admin })).status, 404);
+});
