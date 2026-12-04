@@ -4,22 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<title>매장 반응·진열 체크</title>
+<title>매장 조사 (매장용)</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" type="image/png" href="/favicon.png">
 </head>
 <body data-mode="eval">
 <main class="wrap">
-  <header class="brand brand-title"><img src="/logo.png" alt="FootJoy" width="473" height="120"><span class="bdiv"></span><span class="btitle">매장 반응·진열 체크</span><span class="tag">매장용</span></header>
+  <header class="brand brand-title"><img src="/logo.png" alt="FootJoy" width="473" height="120"><span class="bdiv"></span><span class="btitle">매장 조사</span><span class="tag">매장용</span></header>
   <div class="modetabs" id="modeTabs">
-    <button type="button" data-mode="eval">📝 상품 평가</button>
-    <button type="button" data-mode="display">📦 진열 체크</button>
-    <button type="button" data-mode="gift">🎁 사은품</button>
-    <button type="button" data-mode="photo">📷 디스플레이</button>
+    <button type="button" data-mode="eval">📝 고객 반응<span class="tsfx"> 조사</span></button>
+    <button type="button" data-mode="display">📦 진열<span class="tsfx"> 조사</span></button>
+    <button type="button" data-mode="gift">🎁 사은품<span class="tsfx"> 조사</span></button>
+    <button type="button" data-mode="photo">📷 진열 사진</button>
   </div>
-  <h1 id="pageTitle">상품 반응 평가</h1>
+  <h1 id="pageTitle">고객 반응 조사</h1>
   <p class="sub mode-eval">상품 사진을 보고, 그동안 판매하면서 느낀 고객 반응을 정리해 주세요. 상품마다 한 번씩 평가하면 됩니다.</p>
-  <p class="sub mode-gift">2026년 한 해 동안 매장에서 느낀 <b>구매 사은품</b>에 대한 고객 반응과 바람을 알려 주세요. <b>매장당 한 번</b>만 쓰면 되고, 나중에 고칠 수 있어요.</p>
+  <p class="sub mode-gift">매장에서 느낀 <b>구매 사은품</b>에 대한 고객 반응과 바람을 알려 주세요. <b>매장당 한 번</b>만 쓰면 되고, 나중에 고칠 수 있어요.</p>
   <p class="sub mode-photo">매장 입구·행거·벽면 사진을 찍어 올려 주세요. 본사에서 판매 데이터와 함께 보고 <b>진열 개선</b>에 써요. 진열을 바꿀 때마다 새로 올려 주면 좋아요.</p>
   <p class="sub mode-display">지금 매장에 컬러(SKU)별로 진열돼 있는지 눌러 주세요. <b>누르는 즉시 저장</b>되고, 다시 누르면 취소돼요.</p>
 
@@ -139,7 +139,7 @@
     <div class="mode-display">
       <div class="card">
         <div class="ztec-head">
-          <span class="q" style="margin:0">📦 진열 현황 체크</span>
+          <span class="q" style="margin:0">📦 진열 조사</span>
           <b id="dispProgress" class="hint"></b>
         </div>
         <div class="dlegend"><span class="seg shown">진열</span> 매장에 진열 중 <span class="seg stock">창고</span> 창고 재고만 있음 <span class="seg none">없음</span> 들어왔지만 지금 없음 <span class="seg notReceived">미입고</span> 한 번도 안 들어옴</div>
@@ -668,7 +668,7 @@ function setMode(m) {
   MODE = ['display', 'gift', 'photo'].includes(m) ? m : 'eval';
   document.body.dataset.mode = MODE;
   $('modeTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === MODE));
-  $('pageTitle').textContent = MODE === 'display' ? '진열 현황 체크' : MODE === 'gift' ? '사은품 니즈 조사' : MODE === 'photo' ? '매장 디스플레이 사진' : '상품 반응 평가';
+  $('pageTitle').textContent = MODE === 'display' ? '진열 조사' : MODE === 'gift' ? '사은품 조사' : MODE === 'photo' ? '진열 조사 · 진열 사진' : '고객 반응 조사';
   try { localStorage.setItem('mode', MODE); } catch {}
   if (MODE === 'display') loadDisplay();
   else if (MODE === 'gift') loadGift();

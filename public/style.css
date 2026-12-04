@@ -446,3 +446,6 @@ details.fold .fold-t { font-weight: 700; font-size: 1.08rem; }
 }
 .eff-idx .tag { white-space: nowrap; }
 .swap { padding-bottom: 6px; border-bottom: 1px dashed var(--line); } .swap:last-child { border-bottom: 0; }
+/* 탭 이름: 넓은 화면은 한 줄, 좁은 화면은 '조사' 생략 */
+.modetabs button { white-space: nowrap; flex: 1 1 auto; }
+@media (max-width: 560px) { .modetabs .tsfx { display: none; } .modetabs button { white-space: normal; flex: 1 1 0; } }
