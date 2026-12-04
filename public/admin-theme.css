@@ -163,7 +163,12 @@ body.admin .rep-grid input, body.admin .rep-grid select { width: 100%; box-sizin
 body.admin .rep-grid input:nth-child(3), body.admin .rep-grid input:nth-child(4) { grid-column: 1 / -1; }
 @media (max-width: 640px) { body.admin .rep-grid { grid-template-columns: 1fr; } }
 /* 고객 반응 조사 회차 메뉴 */
-body.admin .round-nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+body.admin .round-nav { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+body.admin .round-grp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+body.admin .round-grp .round-lbl { flex: 0 0 64px; }
+body.admin .round-grp .chips { flex: 1 1 auto; align-items: center; }
+body.admin .grp-done { padding-top: 8px; border-top: 1px dashed var(--line, #ddd); }
+body.admin .done-mark { color: #2e9d5b; font-weight: 700; font-size: 12px; }
 body.admin .round-lbl { font-weight: 700; font-size: 13px; color: var(--muted, #666); }
 body.admin .round-nav .chips { flex: 1 1 auto; }
 body.admin .round-nav .chips button { display: inline-flex; align-items: center; gap: 6px; }
@@ -181,3 +186,4 @@ body.admin .round-hint { margin: 4px 0 16px; }
   body.admin .round-warn { background: #3a2f12; color: #f3dca0; }
   body.admin .round-past-banner { background: #1c2a4a; color: #c9d8ff; }
 }
+body.admin .round-grp .on .done-mark { color: inherit; }

@@ -29,10 +29,7 @@
       </div>
       <div class="actions"><a class="btn" href="/api/admin/gifts.csv">사은품 CSV</a></div>
     </div>
-    <div class="round-nav">
-      <span class="round-lbl">조사 회차</span>
-      <div class="chips bold-chips" id="gfRoundBar"></div>
-    </div>
+    <div class="round-nav" id="gfRoundBar"></div>
     <div id="gfRoundForm"></div>
     <p class="hint round-hint" id="gfRoundHint">위 조사 회차를 누르면 세부 내용이 펼쳐져요.</p>
     <div class="round-body" id="gfRoundBody" hidden>
@@ -51,10 +48,7 @@
         <button type="button" class="btn accent" id="copyRemind">📋 미완료 매장 알림 문구 복사</button>
       </div>
     </div>
-    <div class="round-nav">
-      <span class="round-lbl">조사 회차</span>
-      <div class="chips bold-chips" id="stRoundBar"></div>
-    </div>
+    <div class="round-nav" id="stRoundBar"></div>
     <div id="stRoundForm"></div>
     <p class="hint round-hint" id="stRoundHint">위 조사 회차를 누르면 세부 내용이 펼쳐져요.</p>
     <div class="round-body" id="stRoundBody" hidden>
@@ -87,10 +81,7 @@
         <a class="btn accent" href="/api/admin/display-matrix.csv">매장 × SKU 표 CSV</a>
       </div>
     </div>
-    <div class="round-nav">
-      <span class="round-lbl">조사 회차</span>
-      <div class="chips bold-chips" id="dsRoundBar"></div>
-    </div>
+    <div class="round-nav" id="dsRoundBar"></div>
     <div id="dsRoundForm"></div>
     <p class="hint round-hint" id="dsRoundHint">위 조사 회차를 누르면 세부 내용이 펼쳐져요.</p>
     <div class="round-body" id="dsRoundBody" hidden>
@@ -165,10 +156,7 @@
       <a class="btn" id="evalCsv" href="/api/admin/evaluations.csv">CSV 내려받기</a>
     </div>
   </div>
-    <div class="round-nav">
-      <span class="round-lbl">조사 회차</span>
-      <div class="chips bold-chips" id="anRoundBar"></div>
-    </div>
+    <div class="round-nav" id="anRoundBar"></div>
     <div id="anRoundForm"></div>
     <p class="hint round-hint" id="anRoundHint">위 조사 회차를 누르면 세부 내용이 펼쳐져요.</p>
     <div class="round-body" id="anRoundBody" hidden>
@@ -919,7 +907,7 @@ function repForm(box, heading, v, onSave, opt = {}) {
 // 회차 카드: 대시보드 링크 · 수정 · (삭제) · 파일
 function repCard(r, o) {
   const tags = [r.period || '기간 없음'];
-  if (r.kind === '고객 반응') tags.push(r.active ? '진행 중' : `종료${r.closedAt ? ' ' + String(r.closedAt).slice(0, 10) : ''}`);
+  if (r.kind === '고객 반응') tags.push(r.active ? '진행 중' : `완료${r.closedAt ? ' ' + String(r.closedAt).slice(0, 10) : ''}`);
   if (r.evals != null) tags.push(`평가 ${r.evals}건`);
   return el('div', { class: 'card rep-card' + (r.active ? ' rep-live' : '') },
     el('div', { class: 'rep-top' },
@@ -970,10 +958,15 @@ async function roundNav(tab, reloadData = true) {
   }, { saveLabel: '이 회차로 새 조사 시작', titlePh: T.kind === '사은품' ? '조사 이름 (예: FJ 2027 사은품 니즈 조사)' : T.kind === '진열' ? '조사 이름 (예: FJ 27SS 매장 진열 조사)' : undefined, warn: live
     ? `지금 진행 중인 "${live.title}" 회차(${COUNT_LBL[T.kind](live.count)})는 그대로 보관되고, ${T.kind === '고객 반응' ? '매장 상품 평가' : T.kind === '진열' ? '진열 체크·디스플레이 사진' : '사은품 의견'}는 새 회차에서 처음부터 받아요. 다른 탭 자료와 상품 목록·사진은 그대로예요. 지난 회차는 위 메뉴에서 언제든 다시 볼 수 있어요.`
     : '새 회차를 진행 중으로 만들어요.' });
-  $p('RoundBar').replaceChildren(...[
-    ...rounds.map((r) => el('button', { type: 'button', class: open && r === cur ? 'on' : '', onclick: () => pick(r.active ? '' : r.id), title: open && r === cur ? '눌러서 접기' : '눌러서 펼치기' },
-      r.active ? el('span', { class: 'live-dot' }) : null, `${r.period ? r.period + ' · ' : ''}${r.title}`, el('span', { class: 'round-n' }, r.active ? '진행 중' : COUNT_LBL[T.kind](r.count)), el('span', { class: 'round-caret' }, open && r === cur ? '▴' : '▾'))),
-    T.start ? el('button', { type: 'button', class: 'round-add', onclick: startNew }, '+ 새 조사 시작') : null].filter(Boolean));
+  const chip = (r) => el('button', { type: 'button', class: open && r === cur ? 'on' : '', onclick: () => pick(r.active ? '' : r.id), title: open && r === cur ? '눌러서 접기' : '눌러서 펼치기' },
+    r.active ? el('span', { class: 'live-dot' }) : el('span', { class: 'done-mark' }, '✓'), `${r.period ? r.period + ' · ' : ''}${r.title}`,
+    el('span', { class: 'round-n' }, r.active ? `진행 중 · ${COUNT_LBL[T.kind](r.count)}` : `${r.closedAt ? String(r.closedAt).slice(0, 10).replace(/-/g, '.') + ' 완료 · ' : '완료 · '}${COUNT_LBL[T.kind](r.count)}`),
+    el('span', { class: 'round-caret' }, open && r === cur ? '▴' : '▾'));
+  const done = rounds.filter((r) => !r.active);
+  const grp = (label, cls, kids) => el('div', { class: 'round-grp ' + cls }, el('span', { class: 'round-lbl' }, label), el('div', { class: 'chips bold-chips' }, ...kids));
+  $p('RoundBar').replaceChildren(
+    grp('진행 중', 'grp-live', [live ? chip(live) : el('span', { class: 'hint' }, '진행 중인 조사가 없어요'), T.start ? el('button', { type: 'button', class: 'round-add', onclick: startNew }, '+ 새 조사 시작') : null].filter(Boolean)),
+    grp(`완료 ${done.length}`, 'grp-done', done.length ? done.map(chip) : [el('span', { class: 'hint' }, T.start ? '아직 완료된 조사가 없어요. 새 조사를 시작하면 지금 회차가 여기로 옮겨져요.' : '아직 완료된 조사가 없어요.')]));
   $p('RoundHint').hidden = open;
   $p('RoundHint').textContent = rounds.length ? '위 조사 회차를 누르면 세부 내용이 펼쳐져요.' : '아직 조사 회차가 없어요. + 새 조사 시작으로 만들어 주세요.';
   $p('RoundBody').hidden = !open;
