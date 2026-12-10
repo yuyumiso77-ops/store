@@ -325,10 +325,121 @@ function passwordOf(req) {
   return decoded.slice(decoded.indexOf(':') + 1);
 }
 function same(a, b) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
+
+// ── 본사(admin) 로그인: FJ Sales Operations와 같은 아이디/비밀번호 ──
+// 우선순위: FJ_ACCOUNTS 환경변수 → DATA_DIR/accounts.json → (둘 다 없으면) 비상용 admin/ADMIN_PASSWORD
+// 비밀번호는 저장소(git)에 올리지 않습니다. 환경변수(Railway)나 Volume의 accounts.json에만 둡니다.
+const COOKIE = 'fj_auth';
+const MAX_AGE = 60 * 60 * 24 * 30; // 30일
+const failures = new Map();
+const WINDOW = 10 * 60 * 1000, LIMIT = 10;
+function clientIp(req) { return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || ''; }
+function blocked(ip) { const f = failures.get(ip); if (!f) return false; if (Date.now() - f.since > WINDOW) { failures.delete(ip); return false; } return f.count >= LIMIT; }
+function recordFailure(ip) { const f = failures.get(ip); if (!f || Date.now() - f.since > WINDOW) failures.set(ip, { count: 1, since: Date.now() }); else f.count += 1; }
+function isHttps(req) { return (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https'; }
+function parseAccountsText(s) {
+  const map = new Map();
+  String(s || '').split(/[\n,;]+/).forEach((line) => {
+    const t = line.trim(); if (!t || t.startsWith('#')) return;
+    const i = t.indexOf(':'); if (i < 0) return;
+    const id = t.slice(0, i).trim(), pw = t.slice(i + 1).trim();
+    if (id && pw) map.set(id, pw);
+  });
+  return map;
+}
+function loadAccounts() {
+  if (process.env.FJ_ACCOUNTS) { const m = parseAccountsText(process.env.FJ_ACCOUNTS); if (m.size) return m; }
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'accounts.json'), 'utf8'));
+    const m = new Map();
+    if (Array.isArray(j)) j.forEach((o) => { if (o && o.id) m.set(String(o.id), String(o.pw)); });
+    else Object.entries(j).forEach(([k, v]) => m.set(String(k), String(v)));
+    if (m.size) return m;
+  } catch {}
+  return new Map();
+}
+const accounts = loadAccounts();
+try { console.log(`본사 로그인 계정 ${accounts.size}개 로드${accounts.size ? '' : ' (없음 → 비상용 admin/ADMIN_PASSWORD)'}`); } catch {}
+const authSecret = process.env.FJ_AUTH_SECRET
+  || crypto.createHash('sha256').update('fj-auth:' + [...accounts.entries()].map(([k, v]) => k + ':' + v).join('|') + ':' + ADMIN_PASSWORD).digest('hex');
+function sigFor(id) { return crypto.createHmac('sha256', authSecret).update('uid:' + id).digest('hex'); }
+function makeCookieVal(id) { return Buffer.from(String(id)).toString('base64url') + '.' + sigFor(id); }
+function checkCredentials(id, pw) {
+  if (accounts.size === 0) return id === 'admin' && same(pw, ADMIN_PASSWORD); // 비상용
+  return accounts.has(id) && same(pw, accounts.get(id));
+}
+function userFromCookie(req) {
+  const mm = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+  if (!mm) return null;
+  const parts = decodeURIComponent(mm[1]).split('.');
+  if (parts.length !== 2) return null;
+  let id; try { id = Buffer.from(parts[0], 'base64url').toString('utf8'); } catch { return null; }
+  if (!id || !same(parts[1], sigFor(id))) return null;
+  if (accounts.has(id)) return id;
+  if (accounts.size === 0 && id === 'admin') return id; // 비상용
+  return null;
+}
+// admin 접근 허용: 로그인 쿠키(아이디/비밀번호) 또는 비상용 Basic 비번(ADMIN_PASSWORD)
+function adminOk(req) {
+  if (userFromCookie(req)) return true;
+  const pw = passwordOf(req);
+  return pw !== null && same(pw, ADMIN_PASSWORD);
+}
+function loginPage(message) {
+  const msg = message ? `<p class="msg" role="alert">${message}</p>` : '';
+  return `<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>매장 조사 통합 관리 · 로그인</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:#0c0e12;color:#eceef1;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+.wrap{width:100%;max-width:348px;display:flex;flex-direction:column;align-items:center;gap:20px}
+.logo{height:30px;width:auto;filter:brightness(0) invert(1);opacity:.95}
+form{width:100%;background:rgba(22,25,30,.72);border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:26px 22px;display:flex;flex-direction:column;gap:13px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+h1{margin:0;font-size:20px;font-weight:700;color:#fff}
+p{margin:0;color:#bcc2cc;font-size:14px;line-height:1.45}
+label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#aab0ba}
+input{font:inherit;font-size:18px;letter-spacing:.08em;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:10px 12px}
+input::placeholder{color:rgba(255,255,255,.4)}
+button{font:inherit;font-size:15px;font-weight:600;color:#fff;background:#3f6fe0;border:0;border-radius:8px;padding:12px;cursor:pointer;margin-top:4px}
+button:hover{background:#4b7af0}.msg{color:#ff6b5e}
+</style></head><body>
+<main class="wrap">
+<img class="logo" src="/logo.png" alt="FootJoy">
+<form method="post" action="/login">
+  <h1>매장 조사 통합 관리</h1>
+  <p>본사 전용입니다. FJ Sales 아이디와 비밀번호로 로그인해 주세요.</p>
+  ${msg}
+  <label for="userid">아이디<input id="userid" name="id" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" autofocus required></label>
+  <label for="password">비밀번호<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">들어가기</button>
+</form>
+</main></body></html>`;
+}
+function handleLogin(req, res) {
+  const ip = clientIp(req);
+  if (blocked(ip)) return send(res, 429, loginPage('비밀번호를 여러 번 틀렸습니다. 10분 뒤에 다시 시도해 주세요.'), { 'Content-Type': 'text/html; charset=utf-8' });
+  let body = '';
+  req.on('data', (c) => { body += c; if (body.length > 2048) req.destroy(); });
+  req.on('end', () => {
+    const q = new URLSearchParams(body);
+    const id = (q.get('id') || '').trim(), given = q.get('password') || '';
+    if (!checkCredentials(id, given)) {
+      recordFailure(ip);
+      return send(res, 401, loginPage('아이디 또는 비밀번호가 맞지 않습니다. 다시 입력해 주세요.'), { 'Content-Type': 'text/html; charset=utf-8' });
+    }
+    failures.delete(ip);
+    const cookie = `${COOKIE}=${makeCookieVal(id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${isHttps(req) ? '; Secure' : ''}`;
+    res.writeHead(303, { 'Set-Cookie': cookie, Location: '/admin', 'Cache-Control': 'no-store' });
+    res.end();
+  });
+}
+
 function guard(req, res, role) {
   const pw = passwordOf(req);
   const isAdmin = pw !== null && same(pw, ADMIN_PASSWORD);
@@ -1583,9 +1694,23 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/xlsx-lite.js') return serveStatic(res, 'xlsx-lite.js');
   if (m === 'GET' && (p === '/logo.png' || p === '/favicon.png')) return serveStatic(res, p.slice(1));
 
+  // 본사 로그인 (FJ Sales와 같은 아이디/비밀번호)
+  if (p === '/login') {
+    if (m === 'POST') return handleLogin(req, res);
+    return send(res, 200, loginPage(''), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  }
+  if (p === '/logout') {
+    res.writeHead(303, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`, Location: '/login', 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+
   // 관리자
   if (p === '/admin' || p.startsWith('/api/admin/')) {
-    if (!guard(req, res, 'admin')) return;
+    if (!adminOk(req)) {
+      // 브라우저로 /admin 접속 시: 비밀번호 창 대신 로그인 페이지로 보냄
+      if (m === 'GET' && p === '/admin') { res.writeHead(303, { Location: '/login', 'Cache-Control': 'no-store' }); return res.end(); }
+      return send(res, 401, '관리자 인증이 필요합니다.');
+    }
     // 지난 조사 회차 보기: ?round=<id> (고객 반응·진열·사은품 각각)
     const rq = url.searchParams.get('round');
     if (rq && p !== '/api/admin/files' && !p.startsWith('/api/admin/reports') && !p.startsWith('/api/admin/rounds/')) {

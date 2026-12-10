@@ -12,6 +12,7 @@ body.admin .brand-title .tag { background: #f3f4f6; border: 0; color: #4b5563; b
 body.admin .brand-title .meeting-link { margin-left: auto; white-space: nowrap; }
 body.admin .brand-title .meeting-link + .report-link-wrap { margin-left: 8px; }
 body.admin .brand-title .report-link-wrap { margin-left: auto; }
+body.admin .brand-title .logout-link { margin-left: 8px; color: var(--muted); }
 
 /* 밑줄 탭 */
 body.admin .modetabs#adminTabs { background: #fff; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 4px; margin: 0 0 34px; overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 5; }
